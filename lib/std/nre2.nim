@@ -23,7 +23,8 @@ runnableExamples:
   import std/sugar
   let vowels = re"[aeoui]"
   let bounds = collect:
-    for match in "moiga".findIter(vowels): match.matchBounds
+    for match in "moiga".findIter(vowels):
+      match.matchBounds
   assert bounds == @[1 .. 1, 2 .. 2, 4 .. 4]
   from std/sequtils import toSeq
   let s = sequtils.toSeq("moiga".findIter(vowels))
@@ -93,7 +94,7 @@ type
     ##
     ## `$: string`
     ## :   same as `match`
-    str*: string  ## The string that was matched against.
+    str*: string ## The string that was matched against.
     matchImpl: regex.RegexMatch2
 
   Captures* {.borrow: `.`.} = distinct RegexMatch
@@ -114,21 +115,25 @@ func captures*(match: RegexMatch): Captures {.inline.} =
   Captures(match)
 
 func contains*(match: Captures or CaptureBounds, i: int): bool {.inline.} =
-  i >= -1 and i < match.matchImpl.groupsCount and match.matchImpl.group(i) != reNonCapture
+  i >= -1 and i < match.matchImpl.groupsCount and
+    match.matchImpl.group(i) != reNonCapture
 
 func len*(match: Captures or CaptureBounds): int {.inline.} =
   ## Return the number of capturing groups
   match.matchImpl.groupsCount
 
-func `[]`*(match: CaptureBounds; i: int): HSlice[int, int] {.inline.} =
-  if i == -1: match.matchImpl.boundaries else: match.matchImpl.group(i)
+func `[]`*(match: CaptureBounds, i: int): HSlice[int, int] {.inline.} =
+  if i == -1:
+    match.matchImpl.boundaries
+  else:
+    match.matchImpl.group(i)
 
-func `[]`*(match: CaptureBounds; name: string): HSlice[int, int] {.inline.} =
+func `[]`*(match: CaptureBounds, name: string): HSlice[int, int] {.inline.} =
   result = match.matchImpl.group(name)
   if result == reNonCapture:
     raise newException(KeyError, "Group '" & name & "' was not captured")
 
-func `[]`*(match: Captures; i: int): string {.inline.} =
+func `[]`*(match: Captures, i: int): string {.inline.} =
   match.str[CaptureBounds(match)[i]]
 
 func `[]`*(match: Captures, name: string): string {.inline.} =
@@ -141,8 +146,7 @@ func matchBounds*(match: RegexMatch): HSlice[int, int] {.inline.} =
   match.matchImpl.boundaries
 
 func contains*(match: CaptureBounds or Captures, name: string): bool {.inline.} =
-  name in match.matchImpl.namedGroups and
-  match.matchImpl.group(name) != reNonCapture
+  name in match.matchImpl.namedGroups and match.matchImpl.group(name) != reNonCapture
 
 func toTable*(match: Captures): Table[string, string] =
   result = initTable[string, string]()
@@ -158,36 +162,52 @@ func toTable*(match: CaptureBounds): Table[string, HSlice[int, int]] =
     if r != reNonCapture:
       result[k] = match.matchImpl.group(i)
 
-iterator items*(match: CaptureBounds; default = none(HSlice[int, int])): Option[HSlice[int, int]] =
+iterator items*(
+    match: CaptureBounds, default = none(HSlice[int, int])
+): Option[HSlice[int, int]] =
   for i in 0 ..< match.len:
-    yield if i in match: some(match[i]) else: default
+    yield
+      if i in match:
+        some(match[i])
+      else:
+        default
 
-iterator items*(match: Captures; default = none(string)): Option[string] =
+iterator items*(match: Captures, default = none(string)): Option[string] =
   for i in 0 ..< match.len:
-    yield if i in match: some(match[i]) else: default
+    yield
+      if i in match:
+        some(match[i])
+      else:
+        default
 
-func toSeq*(match: CaptureBounds;
-            default = none(HSlice[int, int])): seq[Option[HSlice[int, int]]] =
+func toSeq*(
+    match: CaptureBounds, default = none(HSlice[int, int])
+): seq[Option[HSlice[int, int]]] =
   result = @[]
-  for it in match.items(default): result.add it
+  for it in match.items(default):
+    result.add it
 
-func toSeq*(match: Captures;
-            default: Option[string] = none(string)): seq[Option[string]] =
+func toSeq*(
+    match: Captures, default: Option[string] = none(string)
+): seq[Option[string]] =
   result = @[]
-  for it in match.items(default): result.add it
+  for it in match.items(default):
+    result.add it
 
 func `$`*(match: RegexMatch): string =
   match.match
 
-func re*(pattern: static string; flags: static RegexFlags = {}): static[Regex2] =
+func re*(pattern: static string, flags: static RegexFlags = {}): static[Regex2] =
   ## Parse and compile a regular expression at compile-time
   result = regex.re2(pattern, flags)
 
-func re*(pattern: string; flags: RegexFlags = {}): Regex =
+func re*(pattern: string, flags: RegexFlags = {}): Regex =
   ## Parse and compile a regular expression at run-time
   result = regex.re2(pattern, flags)
 
-func match*(str: string, pattern: Regex, start = 0, endpos = int.high): Option[RegexMatch] =
+func match*(
+    str: string, pattern: Regex, start = 0, endpos = int.high
+): Option[RegexMatch] =
   ## Like `find(...)<#find,string,Regex,int>`_, but anchored to the start of the
   ## string.
   runnableExamples:
@@ -203,20 +223,26 @@ func match*(str: string, pattern: Regex, start = 0, endpos = int.high): Option[R
     assert "abc".match(re"").get.captureBounds[-1] == 0 .. -1
     assert "abc".match(re"abc").get.captureBounds[-1] == 0 .. 2
   var mat = default(RegexMatch)
-  let r = regex.startsWith(str.toOpenArray(0, min(str.high, endpos)), pattern, mat.matchImpl, start)
+  let r = regex.startsWith(
+    str.toOpenArray(0, min(str.high, endpos)), pattern, mat.matchImpl, start
+  )
   if r:
     mat.str = str
     some(mat)
   else:
     none(RegexMatch)
 
-iterator findIter*(str: string; pattern: Regex; start = 0, endpos = int.high): RegexMatch =
+iterator findIter*(
+    str: string, pattern: Regex, start = 0, endpos = int.high
+): RegexMatch =
   ## Works the same as `find(...)<#find,string,Regex,int>`_, but finds every
   ## non-overlapping match:
   runnableExamples:
     import std/sugar
-    assert collect(for a in "2222".findIter(re"22"): a.match) == @["22", "22"]
-     # not @["22", "22", "22"]
+    assert collect(
+      for a in "2222".findIter(re"22"):
+        a.match
+    ) == @["22", "22"] # not @["22", "22", "22"]
   ## Arguments are the same as `find(...)<#find,string,Regex,int>`_
   ##
   ## Variants:
@@ -230,7 +256,9 @@ iterator findIter*(str: string; pattern: Regex; start = 0, endpos = int.high): R
     mat.matchImpl = m
     yield mat
 
-proc find*(str: string; pattern: Regex; start = 0; endpos = int.high): Option[RegexMatch] =
+proc find*(
+    str: string, pattern: Regex, start = 0, endpos = int.high
+): Option[RegexMatch] =
   ## Finds the given pattern in the string between the end and start
   ## positions.
   ##
@@ -257,12 +285,12 @@ proc find*(str: string; pattern: Regex; start = 0; endpos = int.high): Option[Re
   else:
     none(RegexMatch)
 
-proc findAll*(str: string; pattern: Regex; start = 0; endpos = int.high): seq[string] =
+proc findAll*(str: string, pattern: Regex, start = 0, endpos = int.high): seq[string] =
   result = @[]
   for match in str.findIter(pattern, start, endpos):
     result.add(match.match)
 
-proc contains*(str: string; pattern: Regex; start = 0; endpos = int.high): bool =
+proc contains*(str: string, pattern: Regex, start = 0, endpos = int.high): bool =
   ## Determine if the string contains the given pattern between the end and
   ## start positions:
   ## This function is equivalent to `isSome(str.find(pattern, start, endpos))`.
@@ -273,7 +301,7 @@ proc contains*(str: string; pattern: Regex; start = 0; endpos = int.high): bool 
 
   isSome(str.find(pattern, start, endpos))
 
-proc split*(str: string; pattern: Regex; maxSplit = -1; start = 0): seq[string] =
+proc split*(str: string, pattern: Regex, maxSplit = -1, start = 0): seq[string] =
   ## Splits the string with the given regex. This works according to the
   ## rules that Perl and Javascript use.
   ##
@@ -294,8 +322,9 @@ proc split*(str: string; pattern: Regex; maxSplit = -1; start = 0): seq[string] 
 
   result = splitIncl(str, pattern, maxSplit, start)
 
-proc replace*(str: string; pattern: Regex;
-              subproc: proc (match: RegexMatch): string): string =
+proc replace*(
+    str: string, pattern: Regex, subproc: proc(match: RegexMatch): string
+): string =
   ## Replaces each match of Regex in the string with `subproc`, which should
   ## never be or return `nil`.
   ##
@@ -325,14 +354,15 @@ proc replace*(str: string; pattern: Regex;
 
   result = regex.replace(str, pattern, by)
 
-proc replace*(str: string; pattern: Regex;
-              subproc: proc (match: string): string): string =
-  proc by(m: RegexMatch2; s: string): string =
+proc replace*(
+    str: string, pattern: Regex, subproc: proc(match: string): string
+): string =
+  proc by(m: RegexMatch2, s: string): string =
     result = subproc(s)
 
   result = regex.replace(str, pattern, by)
 
-proc replace*(str: string; pattern: Regex; sub: string): string =
+proc replace*(str: string, pattern: Regex, sub: string): string =
   result = regex.replace(str, pattern, sub)
 
 func escapeRe*(str: string): string =

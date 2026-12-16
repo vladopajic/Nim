@@ -9,7 +9,6 @@
 
 # set handling
 
-
 # IC: compilerprocs now must be defined in system.nim or threadpool.nim!
 proc countBits32*(n: uint32): int {.compilerproc, inline.} =
   result = countSetBitsImpl(n)

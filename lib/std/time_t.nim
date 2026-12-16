@@ -10,8 +10,10 @@
 when defined(nimdoc):
   type
     Impl = distinct int64
-    Time* = Impl ## \
+    Time* = Impl
+      ## \
       ## Wrapper for `time_t`. On posix, this is an alias to `posix.Time`.
+
 elif defined(windows):
   # Unless _USE_32BIT_TIME_T is defined, time_t is a 64-bit value on both 32
   # and 64-bit versions of windows:

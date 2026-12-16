@@ -155,11 +155,15 @@ type
 
     lock: SysLock
     notEmpty: SysCond ## receivers wait here
-    notFull: SysCond  ## senders wait here (only used if `maxItems > 0`)
+    notFull: SysCond ## senders wait here (only used if `maxItems > 0`)
     waitingReceivers: int
     when not usesDestructors:
       region: MemRegion
-  LoadStoreMode = enum mStore, mLoad
+
+  LoadStoreMode = enum
+    mStore
+    mLoad
+
   Channel*[TMsg] {.gcsafe.} = RawChannel ## a channel for thread communication
 
 proc `=copy`(a: var RawChannel, b: RawChannel) {.error.}
@@ -186,7 +190,8 @@ proc deinitRawChannel(c: var RawChannel) =
   when not usesDestructors:
     deallocOsPages(c.region)
   else:
-    if c.data != nil: deallocShared(c.data)
+    if c.data != nil:
+      deallocShared(c.data)
 
   deinitSys(c.lock)
   deinitSysCond(c.notEmpty)
@@ -194,28 +199,35 @@ proc deinitRawChannel(c: var RawChannel) =
     deinitSysCond(c.notFull)
 
 when not usesDestructors:
-  proc storeAux(dest, src: pointer, mt: PNimType, t: var RawChannel,
-                mode: static LoadStoreMode)
+  proc storeAux(
+    dest, src: pointer, mt: PNimType, t: var RawChannel, mode: static LoadStoreMode
+  )
 
-  proc storeAux(dest, src: pointer, n: ptr TNimNode, t: var RawChannel,
-                mode: static LoadStoreMode) =
+  proc storeAux(
+      dest, src: pointer, n: ptr TNimNode, t: var RawChannel, mode: static LoadStoreMode
+  ) =
     var
       d = cast[int](dest)
       s = cast[int](src)
     case n.kind
-    of nkSlot: storeAux(cast[pointer](d +% n.offset),
-                        cast[pointer](s +% n.offset), n.typ, t, mode)
+    of nkSlot:
+      storeAux(
+        cast[pointer](d +% n.offset), cast[pointer](s +% n.offset), n.typ, t, mode
+      )
     of nkList:
-      for i in 0..n.len-1: storeAux(dest, src, n.sons[i], t, mode)
+      for i in 0 .. n.len - 1:
+        storeAux(dest, src, n.sons[i], t, mode)
     of nkCase:
-      copyMem(cast[pointer](d +% n.offset), cast[pointer](s +% n.offset),
-              n.typ.size)
+      copyMem(cast[pointer](d +% n.offset), cast[pointer](s +% n.offset), n.typ.size)
       var m = selectBranch(src, n)
-      if m != nil: storeAux(dest, src, m, t, mode)
-    of nkNone: sysAssert(false, "storeAux")
+      if m != nil:
+        storeAux(dest, src, m, t, mode)
+    of nkNone:
+      sysAssert(false, "storeAux")
 
-  proc storeAux(dest, src: pointer, mt: PNimType, t: var RawChannel,
-                mode: static LoadStoreMode) =
+  proc storeAux(
+      dest, src: pointer, mt: PNimType, t: var RawChannel, mode: static LoadStoreMode
+  ) =
     sysAssert(mt != nil, "mt == nil")
     case mt.kind
     of tyString:
@@ -227,8 +239,8 @@ when not usesDestructors:
           x[] = nil
         else:
           let ss = cast[NimString](s2)
-          let ns = alloc(t.region, GenericSeqSize + ss.len+1)
-          copyMem(ns, ss, ss.len+1 + GenericSeqSize)
+          let ns = alloc(t.region, GenericSeqSize + ss.len + 1)
+          copyMem(ns, ss, ss.len + 1 + GenericSeqSize)
           x[] = ns
       else:
         if s2 == nil:
@@ -250,20 +262,27 @@ when not usesDestructors:
       else:
         sysAssert(dest != nil, "dest == nil")
         when mode == mStore:
-          x[] = alloc(t.region, align(GenericSeqSize, mt.base.align) +% seq.len *% mt.base.size)
+          x[] = alloc(
+            t.region, align(GenericSeqSize, mt.base.align) +% seq.len *% mt.base.size
+          )
         else:
           unsureAsgnRef(x, newSeq(mt, seq.len))
         let dst = cast[int](cast[PPointer](dest)[])
         let dstseq = cast[PGenericSeq](dst)
         dstseq.len = seq.len
         dstseq.reserved = seq.len
-        for i in 0..seq.len-1:
+        for i in 0 .. seq.len - 1:
           storeAux(
-            cast[pointer](dst +% align(GenericSeqSize, mt.base.align) +% i *% mt.base.size),
+            cast[pointer](dst +% align(GenericSeqSize, mt.base.align) +%
+              i *% mt.base.size),
             cast[pointer](cast[int](s2) +% align(GenericSeqSize, mt.base.align) +%
-                          i *% mt.base.size),
-            mt.base, t, mode)
-        when mode != mStore: dealloc(t.region, s2)
+              i *% mt.base.size),
+            mt.base,
+            t,
+            mode,
+          )
+        when mode != mStore:
+          dealloc(t.region, s2)
     of tyObject:
       if mt.base != nil:
         storeAux(dest, src, mt.base, t, mode)
@@ -278,9 +297,14 @@ when not usesDestructors:
       let
         d = cast[int](dest)
         s = cast[int](src)
-      for i in 0..(mt.size div mt.base.size)-1:
-        storeAux(cast[pointer](d +% i *% mt.base.size),
-                cast[pointer](s +% i *% mt.base.size), mt.base, t, mode)
+      for i in 0 .. (mt.size div mt.base.size) - 1:
+        storeAux(
+          cast[pointer](d +% i *% mt.base.size),
+          cast[pointer](s +% i *% mt.base.size),
+          mt.base,
+          t,
+          mode,
+        )
     of tyRef:
       let s = cast[PPointer](src)[]
       let x = cast[PPointer](dest)
@@ -293,12 +317,15 @@ when not usesDestructors:
         #let size = if mt.base.kind == tyObject: cast[ptr PNimType](s)[].size
         #           else: mt.base.size
         when mode == mStore:
-          let dyntype = when declared(usrToCell): usrToCell(s).typ
-                        else: mt
+          let dyntype =
+            when declared(usrToCell):
+              usrToCell(s).typ
+            else:
+              mt
           let size = dyntype.base.size
           # we store the real dynamic 'ref type' at offset 0, so that
           # no information is lost
-          let a = alloc(t.region, size+sizeof(pointer))
+          let a = alloc(t.region, size + sizeof(pointer))
           x[] = a
           cast[PPointer](a)[] = dyntype
           storeAux(a +! sizeof(pointer), s, dyntype.base, t, mode)
@@ -313,10 +340,13 @@ when not usesDestructors:
 
 template count(q: RawChannel): uint =
   q.tail - q.head
+
 template mask(q: RawChannel): uint =
   q.cap - 1
+
 template typeInfo(msg: typed): PNimType =
   cast[PNimType](getTypeInfo(msg))
+
 template bytes(pos: uint, typSize: int): int =
   cast[int](pos) *% typSize
 
@@ -325,7 +355,7 @@ proc grow(q: var RawChannel, typSize: int) =
   # start with capacity for 2 entries in the queue:
   let
     cap = q.cap
-    newCap = max(1'u, cap)*2
+    newCap = max(1'u, cap) * 2
     newSize = newCap.bytes(typSize)
 
   when not usesDestructors:
@@ -372,8 +402,11 @@ proc rawRecv(q: var RawChannel, data: pointer, typ: PNimType) =
     copyMem(data, addr q.data[head.bytes(typ.size)], typ.size)
   inc q.head
 
-proc sendImpl(q: var RawChannel, typ: PNimType, msg: pointer, noBlock: static bool): bool =
-  if q.cap == ChannelDead: sysFatal(DeadThreadDefect, "channel closed")
+proc sendImpl(
+    q: var RawChannel, typ: PNimType, msg: pointer, noBlock: static bool
+): bool =
+  if q.cap == ChannelDead:
+    sysFatal(DeadThreadDefect, "channel closed")
   acquireSys(q.lock)
   when noBlock:
     if q.count == q.maxItems:
@@ -388,8 +421,11 @@ proc sendImpl(q: var RawChannel, typ: PNimType, msg: pointer, noBlock: static bo
   signalSysCond(q.notEmpty)
   return true
 
-proc recvImpl(q: var RawChannel, res: pointer, typ: PNimType, noBlock: static bool): bool =
-  if q.cap == ChannelDead: sysFatal(DeadThreadDefect, "channel closed")
+proc recvImpl(
+    q: var RawChannel, res: pointer, typ: PNimType, noBlock: static bool
+): bool =
+  if q.cap == ChannelDead:
+    sysFatal(DeadThreadDefect, "channel closed")
   acquireSys(q.lock)
   when noBlock:
     if q.count == 0:
@@ -423,6 +459,7 @@ when defined(gcDestructors):
     result = sendImpl(c, typeInfo(msg), addr msg, true)
     if result:
       wasMoved(msg)
+
 else:
   proc send*[TMsg](c: var Channel[TMsg], msg: TMsg) {.inline.} =
     ## Sends a message to a thread. `msg` is deeply copied.
@@ -445,8 +482,7 @@ proc recv*[TMsg](c: var Channel[TMsg]): TMsg =
   result = default(TMsg)
   discard recvImpl(c, addr result, typeInfo(result), false)
 
-proc tryRecv*[TMsg](c: var Channel[TMsg]): tuple[dataAvailable: bool,
-                                                  msg: TMsg] =
+proc tryRecv*[TMsg](c: var Channel[TMsg]): tuple[dataAvailable: bool, msg: TMsg] =
   ## Tries to receive a message from the channel `c`.
   ##
   ## If the queue is empty, `(false, default(msg))` is returned, otherwise

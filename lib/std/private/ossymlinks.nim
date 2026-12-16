@@ -33,15 +33,16 @@ elif defined(windows):
       substituteNameOffset: int
       substituteNameLength: int
 
-  template readU16(buf: ReparseBuffer; off: int): uint16 =
+  template readU16(buf: ReparseBuffer, off: int): uint16 =
     uint16(buf[off]) or (uint16(buf[off + 1]) shl 8)
 
-  template readI32(buf: ReparseBuffer; off: int): int32 =
-    cast[int32](
-      uint32(buf[off]) or (uint32(buf[off + 1]) shl 8) or
+  template readI32(buf: ReparseBuffer, off: int): int32 =
+    cast[int32](uint32(buf[off]) or (uint32(buf[off + 1]) shl 8) or
       (uint32(buf[off + 2]) shl 16) or (uint32(buf[off + 3]) shl 24))
 
-  func startsWithAsciiIgnoreCase(wide: openArray[Utf16Char]; prefix: openArray[char]): bool =
+  func startsWithAsciiIgnoreCase(
+      wide: openArray[Utf16Char], prefix: openArray[char]
+  ): bool =
     ## Matches an ASCII prefix against UTF-16 code units.
     ##
     ## This is only correct for ASCII prefixes.
@@ -66,11 +67,13 @@ elif defined(windows):
       $wide
 
   template invalidReparseData(path, details: string) =
-    raise newException(OSError,
-      "expandSymlink: invalid reparse data for " & path & " (" & details & ")")
+    raise newException(
+      OSError, "expandSymlink: invalid reparse data for " & path & " (" & details & ")"
+    )
 
-  proc parseReparseLinkInfo(buf: ReparseBuffer; bytesReturned: int;
-                            symlinkPath: string): ReparseLinkInfo =
+  proc parseReparseLinkInfo(
+      buf: ReparseBuffer, bytesReturned: int, symlinkPath: string
+  ): ReparseLinkInfo =
     if bytesReturned < reparseHeaderSize:
       invalidReparseData(symlinkPath, "truncated header")
 
@@ -89,9 +92,11 @@ elif defined(windows):
       result.pathBufOffset = mountPointPathBufferOffset
       result.flagsField = -1
     else:
-      raise newException(OSError,
-        "expandSymlink: unsupported reparse tag for " & symlinkPath &
-        " (ReparseTag=0x" & toHex(result.tag) & ")")
+      raise newException(
+        OSError,
+        "expandSymlink: unsupported reparse tag for " & symlinkPath & " (ReparseTag=0x" &
+          toHex(result.tag) & ")",
+      )
 
     if result.pathBufOffset > wholeDataLen:
       invalidReparseData(symlinkPath, "missing path buffer")
@@ -106,8 +111,7 @@ elif defined(windows):
 
     let startByte = result.pathBufOffset + result.substituteNameOffset
     let endByte = startByte + result.substituteNameLength
-    if startByte < result.pathBufOffset or endByte < startByte or
-        endByte > wholeDataLen:
+    if startByte < result.pathBufOffset or endByte < startByte or endByte > wholeDataLen:
       invalidReparseData(symlinkPath, "substitute name out of bounds")
 
     result.flags =
@@ -120,13 +124,18 @@ elif defined(posix):
   import std/posix
 
 when weirdTarget:
-  {.pragma: noWeirdTarget, error: "this proc is not available on the NimScript/js target".}
+  {.
+    pragma: noWeirdTarget,
+    error: "this proc is not available on the NimScript/js target"
+  .}
 else:
   {.pragma: noWeirdTarget.}
 
 when defined(nimscript):
   # for procs already defined in scriptconfig.nim
-  template noNimJs(body): untyped = discard
+  template noNimJs(body): untyped =
+    discard
+
 elif defined(js):
   {.pragma: noNimJs, error: "this proc is not available on the js target".}
 else:
@@ -183,7 +192,7 @@ proc expandSymlink*(symlinkPath: string): string {.noWeirdTarget.} =
       nil,
       OPEN_EXISTING,
       FILE_FLAG_OPEN_REPARSE_POINT or FILE_FLAG_BACKUP_SEMANTICS,
-      Handle(0)
+      Handle(0),
     )
 
     if handle == INVALID_HANDLE_VALUE:
@@ -198,13 +207,16 @@ proc expandSymlink*(symlinkPath: string): string {.noWeirdTarget.} =
     if deviceIoControl(
       handle,
       FSCTL_GET_REPARSE_POINT,
-      nil, 0'i32,
-      addr buf[0], DWORD(buf.len),
+      nil,
+      0'i32,
+      addr buf[0],
+      DWORD(buf.len),
       bytesReturned,
-      nil
+      nil,
     ) == 0:
-      raiseOSError(osLastError(),
-        "expandSymlink: DeviceIoControl failed for " & symlinkPath)
+      raiseOSError(
+        osLastError(), "expandSymlink: DeviceIoControl failed for " & symlinkPath
+      )
 
     let
       info = parseReparseLinkInfo(buf, int(bytesReturned), symlinkPath)
@@ -212,8 +224,7 @@ proc expandSymlink*(symlinkPath: string): string {.noWeirdTarget.} =
       runeLen = info.substituteNameLength shr 1
       wideSlicePtr = cast[ptr UncheckedArray[Utf16Char]](addr buf[startByte])
 
-    if info.tag == IO_REPARSE_TAG_SYMLINK and
-      (info.flags and SYMLINK_FLAG_RELATIVE) != 0:
+    if info.tag == IO_REPARSE_TAG_SYMLINK and (info.flags and SYMLINK_FLAG_RELATIVE) != 0:
       return $(wideSlicePtr.toOpenArray(0, runeLen - 1))
     decodeWinTarget(wideSlicePtr.toOpenArray(0, runeLen - 1))
   elif defined(nintendoswitch):
@@ -222,7 +233,8 @@ proc expandSymlink*(symlinkPath: string): string {.noWeirdTarget.} =
     var bufLen = 1024
     while true:
       result = ""
-      let len = readlink(symlinkPath.cstring, cast[cstring](beginStore(result, bufLen)), bufLen)
+      let len =
+        readlink(symlinkPath.cstring, cast[cstring](beginStore(result, bufLen)), bufLen)
       endStore(result)
       if len < 0:
         raiseOSError(osLastError(), symlinkPath)

@@ -52,20 +52,19 @@ import std/private/since
 
 import std/[assertions, hashes, math, typetraits]
 
-type
-  Deque*[T] = object
-    ## A double-ended queue backed with a ringed `seq` buffer.
-    ##
-    ## To pre-allocate memory, use the `initDeque func <#initDeque,int>`_.
-    data: seq[T]
+type Deque*[T] = object
+  ## A double-ended queue backed with a ringed `seq` buffer.
+  ##
+  ## To pre-allocate memory, use the `initDeque func <#initDeque,int>`_.
+  data: seq[T]
 
-    # `head` and `tail` are masked only when accessing an element of `data`
-    # so that `tail - head == data.len` when the deque is full.
-    # They are uint so that incrementing/decrementing them doesn't cause
-    # over/underflow. You can get a number of items with `tail - head`
-    # even if `tail` or `head` is wraps around and `tail < head`, because
-    # `tail - head == (uint.high + 1 + tail) - head` when `tail < head`.
-    head, tail: uint
+  # `head` and `tail` are masked only when accessing an element of `data`
+  # so that `tail - head == data.len` when the deque is full.
+  # They are uint so that incrementing/decrementing them doesn't cause
+  # over/underflow. You can get a number of items with `tail - head`
+  # even if `tail` or `head` is wraps around and `tail < head`, because
+  # `tail - head == (uint.high + 1 + tail) - head` when `tail < head`.
+  head, tail: uint
 
 const
   defaultInitialSize* = 4
@@ -103,9 +102,13 @@ when boundsChecks:
       raiseOverflow(i, L)
     if unlikely(i < 0): # when used with BackwardsIndex
       raiseUnderflow(i)
+
 else:
-  template emptyCheck(deq) = discard
-  template xBoundsCheck(deq, i) = discard
+  template emptyCheck(deq) =
+    discard
+
+  template xBoundsCheck(deq, i) =
+    discard
 
 template mask[T](deq: Deque[T]): uint =
   uint(deq.data.len) - 1
@@ -127,7 +130,7 @@ template needsReset(T: type): bool =
   # For refc, we also reset pointers to ensure the gc does not follow them when
   # collecting cycles.
   # Types that need reset also might have side effects in their `=destroy`.
-  (not supportsCopyMem(T)) or (defined(gcRefc) and T is (pointer|ptr))
+  (not supportsCopyMem(T)) or (defined(gcRefc) and T is (pointer | ptr))
 
 template moveOrCopy(src: untyped): untyped =
   # `move` that omits resetting the source when it is safe to do so
@@ -142,13 +145,14 @@ template newData(T: type, size: int): seq[T] =
   else:
     newSeqUninit[T](size)
 
-when false: # TODO no obvious way to get rid of the seq data without having it re-destroy
+when false:
+  # TODO no obvious way to get rid of the seq data without having it re-destroy
   proc `=destroy`*[T](deq: var Deque[T]) =
     # Prevent the auto-generated `=destroy` from running on the full capacity (the
     # empty items have already been destroyed)
     when needsReset(T):
       let L = deq.len
-      for i in 0..<L:
+      for i in 0 ..< L:
         reset(deq.data[deq.elem(i)])
     `=dispose`(deq.data) # TODO dispose doesn't work for seq
 
@@ -289,26 +293,27 @@ func contains*[T](deq: Deque[T], item: T): bool {.inline.} =
     assert 8 notin q
 
   for e in deq:
-    if e == item: return true
+    if e == item:
+      return true
   return false
 
 # TODO https://github.com/nim-lang/Nim/issues/15952
 #      this should really be using `var openArray`
 proc bulkCopy[T](tgt: var seq[T], src: openArray[T], to, so, n: int) =
   when nimvm:
-    for i in 0..<n:
+    for i in 0 ..< n:
       tgt[i + to] = src[i + so]
   else:
     when supportsCopyMem(T) and declared(copyMem):
       if n > 0:
         copyMem(addr tgt[to], addr src[so], n * sizeof(T))
     else:
-      for i in 0..<n:
+      for i in 0 ..< n:
         tgt[i + to] = src[i + so]
 
 proc bulkMoveOrCopy[T](tgt, src: var seq[T], to, so, n: int) =
   when needsReset(T):
-    for i in 0..<n:
+    for i in 0 ..< n:
       let iso = i + so
       tgt[i + to] = move src[iso]
   else:
@@ -493,7 +498,8 @@ proc clear*[T](deq: var Deque[T]) {.inline.} =
     assert len(a) == 0
 
   when needsReset(T):
-    for el in mitems(deq): reset(el)
+    for el in mitems(deq):
+      reset(el)
   deq.tail = deq.head
 
 proc shrink*[T](deq: var Deque[T], fromFirst = 0, fromLast = 0) =
@@ -538,8 +544,10 @@ proc `$`*[T](deq: Deque[T]): string =
   result = "["
   var first = true
   for x in deq:
-    if first: first = false
-    else: result.add(", ")
+    if first:
+      first = false
+    else:
+      result.add(", ")
     result.addQuoted(x)
   result.add("]")
 

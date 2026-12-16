@@ -21,8 +21,9 @@ when not compileOption("threads") and not defined(nimdoc):
 import std/private/syslocks
 
 type
-  Lock* = SysLock ## Nim lock; whether this is re-entrant
-                  ## or not is unspecified!
+  Lock* = SysLock
+    ## Nim lock; whether this is re-entrant
+    ## or not is unspecified!
   Cond* = SysCond ## Nim condition variable
 
 # `enforceNoRaises`: these are thin wrappers over the OS primitives and
@@ -34,7 +35,6 @@ type
 # set then acquires the lock and jumps straight past the `release`,
 # leaking it. See lib/system/yrc.nim's drainStripe.
 {.push stackTrace: off, enforceNoRaises.}
-
 
 proc `$`*(lock: Lock): string =
   # workaround bug #14873
@@ -62,7 +62,6 @@ proc release*(lock: var Lock) {.inline.} =
   ## Releases the given lock.
   when not defined(js):
     releaseSys(lock)
-
 
 proc initCond*(cond: var Cond) {.inline.} =
   ## Initializes the given condition variable.

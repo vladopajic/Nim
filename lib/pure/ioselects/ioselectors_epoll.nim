@@ -27,51 +27,60 @@ when not defined(android):
     SFD_NONBLOCK {.importc, header: "<sys/signalfd.h>".}: cint
 
 when not defined(android):
-  type
-    SignalFdInfo* {.importc: "struct signalfd_siginfo",
-                    header: "<sys/signalfd.h>", pure, final.} = object
-      ssi_signo*: uint32
-      ssi_errno*: int32
-      ssi_code*: int32
-      ssi_pid*: uint32
-      ssi_uid*: uint32
-      ssi_fd*: int32
-      ssi_tid*: uint32
-      ssi_band*: uint32
-      ssi_overrun*: uint32
-      ssi_trapno*: uint32
-      ssi_status*: int32
-      ssi_int*: int32
-      ssi_ptr*: uint64
-      ssi_utime*: uint64
-      ssi_stime*: uint64
-      ssi_addr*: uint64
-      when defined(illumos):
-        pad* {.importc: "ssi_pad".}: array[0..47, uint8]
-      else:
-        pad* {.importc: "__pad".}: array[0..47, uint8]
+  type SignalFdInfo* {.
+    importc: "struct signalfd_siginfo", header: "<sys/signalfd.h>", pure, final
+  .} = object
+    ssi_signo*: uint32
+    ssi_errno*: int32
+    ssi_code*: int32
+    ssi_pid*: uint32
+    ssi_uid*: uint32
+    ssi_fd*: int32
+    ssi_tid*: uint32
+    ssi_band*: uint32
+    ssi_overrun*: uint32
+    ssi_trapno*: uint32
+    ssi_status*: int32
+    ssi_int*: int32
+    ssi_ptr*: uint64
+    ssi_utime*: uint64
+    ssi_stime*: uint64
+    ssi_addr*: uint64
+    when defined(illumos):
+      pad* {.importc: "ssi_pad".}: array[0 .. 47, uint8]
+    else:
+      pad* {.importc: "__pad".}: array[0 .. 47, uint8]
 
-proc timerfd_create(clock_id: ClockId, flags: cint): cint
-     {.cdecl, importc: "timerfd_create", header: "<sys/timerfd.h>".}
-proc timerfd_settime(ufd: cint, flags: cint,
-                      utmr: var Itimerspec, otmr: var Itimerspec): cint
-     {.cdecl, importc: "timerfd_settime", header: "<sys/timerfd.h>".}
-proc eventfd(count: cuint, flags: cint): cint
-     {.cdecl, importc: "eventfd", header: "<sys/eventfd.h>".}
+proc timerfd_create(
+  clock_id: ClockId, flags: cint
+): cint {.cdecl, importc: "timerfd_create", header: "<sys/timerfd.h>".}
+
+proc timerfd_settime(
+  ufd: cint, flags: cint, utmr: var Itimerspec, otmr: var Itimerspec
+): cint {.cdecl, importc: "timerfd_settime", header: "<sys/timerfd.h>".}
+
+proc eventfd(
+  count: cuint, flags: cint
+): cint {.cdecl, importc: "eventfd", header: "<sys/eventfd.h>".}
 
 when not defined(android):
-  proc signalfd(fd: cint, mask: var Sigset, flags: cint): cint
-       {.cdecl, importc: "signalfd", header: "<sys/signalfd.h>".}
+  proc signalfd(
+    fd: cint, mask: var Sigset, flags: cint
+  ): cint {.cdecl, importc: "signalfd", header: "<sys/signalfd.h>".}
 
-when defined(linux) and not defined(android) and not (defined(mips) or
-    defined(mipsel) or defined(mips64) or defined(mips64el) or
-    defined(alpha) or defined(ia64)):
+when defined(linux) and not defined(android) and
+    not (
+      defined(mips) or defined(mipsel) or defined(mips64) or defined(mips64el) or
+      defined(alpha) or defined(ia64)
+    ):
   # pidfd_open(2) has this number on every architecture that uses the common
   # syscall table; it is not taken from <sys/syscall.h> because older headers
   # do not define it
   const SYS_pidfd_open = clong(434)
-  proc pidfdOpen(n: clong): cint
-       {.cdecl, importc: "syscall", varargs, header: "<unistd.h>".}
+  proc pidfdOpen(
+    n: clong
+  ): cint {.cdecl, importc: "syscall", varargs, header: "<unistd.h>".}
+
   const hasPidfd = true
 else:
   const hasPidfd = false
@@ -88,7 +97,9 @@ when hasThreadSupport:
       numFD: int
       fds: ptr SharedArray[SelectorKey[T]]
       count*: int
+
     Selector*[T] = ptr SelectorImpl[T]
+
 else:
   type
     SelectorImpl[T] = object
@@ -97,10 +108,13 @@ else:
       numFD: int
       fds: seq[SelectorKey[T]]
       count*: int
+
     Selector*[T] = ref SelectorImpl[T]
+
 type
   SelectEventImpl = object
     efd: cint
+
   SelectEvent* = ptr SelectEventImpl
 
 proc newSelector*[T](): Selector[T] =
@@ -109,6 +123,7 @@ proc newSelector*[T](): Selector[T] =
       result = NEPOLL_MAX
     else:
       result = 1024
+
   # Retrieve the maximum fd count (for current OS) via getrlimit()
   var maxFD = maxDescriptors()
   doAssert(maxFD > 0)
@@ -168,7 +183,8 @@ template checkFd(s, f) =
     raiseIOSelectorsError("Maximum number of descriptors is exhausted!")
   if f >= s.numFD:
     var numFD = s.numFD
-    while numFD <= f: numFD *= 2
+    while numFD <= f:
+      numFD *= 2
     when hasThreadSupport:
       s.fds = reallocSharedArray(s.fds, s.numFD, numFD)
     else:
@@ -177,8 +193,9 @@ template checkFd(s, f) =
       s.fds[i].ident = InvalidIdent
     s.numFD = numFD
 
-proc registerHandle*[T](s: Selector[T], fd: int | SocketHandle,
-                        events: set[Event], data: T) =
+proc registerHandle*[T](
+    s: Selector[T], fd: int | SocketHandle, events: set[Event], data: T
+) =
   let fdi = int(fd)
   s.checkFd(fdi)
   doAssert(s.fds[fdi].ident == InvalidIdent, "Descriptor $# already registered" % $fdi)
@@ -186,27 +203,35 @@ proc registerHandle*[T](s: Selector[T], fd: int | SocketHandle,
   if events != {}:
     var epv = EpollEvent(events: EPOLLRDHUP)
     epv.data.u64 = fdi.uint
-    if Event.Read in events: epv.events = epv.events or EPOLLIN
-    if Event.Write in events: epv.events = epv.events or EPOLLOUT
+    if Event.Read in events:
+      epv.events = epv.events or EPOLLIN
+    if Event.Write in events:
+      epv.events = epv.events or EPOLLOUT
     if epoll_ctl(s.epollFD, EPOLL_CTL_ADD, fdi.cint, addr epv) != 0:
       raiseIOSelectorsError(osLastError())
     inc(s.count)
 
 proc updateHandle*[T](s: Selector[T], fd: int | SocketHandle, events: set[Event]) =
-  let maskEvents = {Event.Timer, Event.Signal, Event.Process, Event.Vnode,
-                    Event.User, Event.Oneshot, Event.Error}
+  let maskEvents = {
+    Event.Timer, Event.Signal, Event.Process, Event.Vnode, Event.User, Event.Oneshot,
+    Event.Error,
+  }
   let fdi = int(fd)
   s.checkFd(fdi)
   var pkey = addr(s.fds[fdi])
-  doAssert(pkey.ident != InvalidIdent,
-           "Descriptor $# is not registered in the selector!" % $fdi)
+  doAssert(
+    pkey.ident != InvalidIdent,
+    "Descriptor $# is not registered in the selector!" % $fdi,
+  )
   doAssert(pkey.events * maskEvents == {})
   if pkey.events != events:
     var epv = EpollEvent(events: EPOLLRDHUP)
     epv.data.u64 = fdi.uint
 
-    if Event.Read in events: epv.events = epv.events or EPOLLIN
-    if Event.Write in events: epv.events = epv.events or EPOLLOUT
+    if Event.Read in events:
+      epv.events = epv.events or EPOLLIN
+    if Event.Write in events:
+      epv.events = epv.events or EPOLLOUT
 
     if pkey.events == {}:
       if epoll_ctl(s.epollFD, EPOLL_CTL_ADD, fdi.cint, addr epv) != 0:
@@ -222,15 +247,18 @@ proc updateHandle*[T](s: Selector[T], fd: int | SocketHandle, events: set[Event]
         dec(s.count)
     pkey.events = events
 
-proc unregister*[T](s: Selector[T], fd: int|SocketHandle) =
+proc unregister*[T](s: Selector[T], fd: int | SocketHandle) =
   let fdi = int(fd)
   s.checkFd(fdi)
   var pkey = addr(s.fds[fdi])
-  doAssert(pkey.ident != InvalidIdent,
-           "Descriptor $# is not registered in the selector!" % $fdi)
+  doAssert(
+    pkey.ident != InvalidIdent,
+    "Descriptor $# is not registered in the selector!" % $fdi,
+  )
   if pkey.events != {}:
     when not defined(android):
-      if Event.Read in pkey.events or Event.Write in pkey.events or Event.User in pkey.events:
+      if Event.Read in pkey.events or Event.Write in pkey.events or
+          Event.User in pkey.events:
         var epv = EpollEvent()
         # TODO: Refactor all these EPOLL_CTL_DEL + dec(s.count) into a proc.
         if epoll_ctl(s.epollFD, EPOLL_CTL_DEL, fdi.cint, addr epv) != 0:
@@ -271,7 +299,8 @@ proc unregister*[T](s: Selector[T], fd: int|SocketHandle) =
         if posix.close(cint(fdi)) != 0:
           raiseIOSelectorsError(osLastError())
     else:
-      if Event.Read in pkey.events or Event.Write in pkey.events or Event.User in pkey.events:
+      if Event.Read in pkey.events or Event.Write in pkey.events or
+          Event.User in pkey.events:
         var epv = EpollEvent()
         if epoll_ctl(s.epollFD, EPOLL_CTL_DEL, fdi.cint, addr epv) != 0:
           raiseIOSelectorsError(osLastError())
@@ -298,8 +327,9 @@ proc unregister*[T](s: Selector[T], ev: SelectEvent) =
   dec(s.count)
   clearKey(pkey)
 
-proc registerTimer*[T](s: Selector[T], timeout: int, oneshot: bool,
-                       data: T): int {.discardable.} =
+proc registerTimer*[T](
+    s: Selector[T], timeout: int, oneshot: bool, data: T
+): int {.discardable.} =
   var
     newTs: Itimerspec
     oldTs: Itimerspec
@@ -336,8 +366,7 @@ proc registerTimer*[T](s: Selector[T], timeout: int, oneshot: bool,
   result = fdi
 
 when not defined(android):
-  proc registerSignal*[T](s: Selector[T], signal: int,
-                          data: T): int {.discardable.} =
+  proc registerSignal*[T](s: Selector[T], signal: int, data: T): int {.discardable.} =
     var
       nmask: Sigset
       omask: Sigset
@@ -362,8 +391,7 @@ when not defined(android):
     inc(s.count)
     result = fdi
 
-  proc registerProcess*[T](s: Selector, pid: int,
-                           data: T): int {.discardable.} =
+  proc registerProcess*[T](s: Selector, pid: int, data: T): int {.discardable.} =
     when hasPidfd:
       # A pidfd becomes readable when the process ends, also when it ended
       # before this call. With a signalfd, a SIGCHLD that arrives before the
@@ -413,7 +441,9 @@ when not defined(android):
 proc registerEvent*[T](s: Selector[T], ev: SelectEvent, data: T) =
   let fdi = int(ev.efd)
   s.checkFd(fdi)
-  doAssert(s.fds[fdi].ident == InvalidIdent, "Event is already registered in the queue!")
+  doAssert(
+    s.fds[fdi].ident == InvalidIdent, "Event is already registered in the queue!"
+  )
   s.setKey(fdi, {Event.User}, 0, data)
   var epv = EpollEvent(events: EPOLLIN or EPOLLRDHUP)
   epv.data.u64 = ev.efd.uint
@@ -421,8 +451,9 @@ proc registerEvent*[T](s: Selector[T], ev: SelectEvent, data: T) =
     raiseIOSelectorsError(osLastError())
   inc(s.count)
 
-proc selectInto*[T](s: Selector[T], timeout: int,
-                    results: var openArray[ReadyKey]): int =
+proc selectInto*[T](
+    s: Selector[T], timeout: int, results: var openArray[ReadyKey]
+): int =
   var
     resTable: array[MAX_EPOLL_EVENTS, EpollEvent]
     maxres = MAX_EPOLL_EVENTS
@@ -433,8 +464,7 @@ proc selectInto*[T](s: Selector[T], timeout: int,
 
   verifySelectParams(timeout)
 
-  let count = epoll_wait(s.epollFD, addr(resTable[0]), maxres.cint,
-                         timeout.cint)
+  let count = epoll_wait(s.epollFD, addr(resTable[0]), maxres.cint, timeout.cint)
   if count < 0:
     result = 0
     let err = osLastError()
@@ -459,8 +489,8 @@ proc selectInto*[T](s: Selector[T], timeout: int,
           # Try reading SO_ERROR from fd.
           var error: cint
           var size = SockLen sizeof(error)
-          if getsockopt(SocketHandle fdi, SOL_SOCKET, SO_ERROR, addr(error),
-                        addr(size)) == 0'i32:
+          if getsockopt(SocketHandle fdi, SOL_SOCKET, SO_ERROR, addr(error), addr(size)) ==
+              0'i32:
             rkey.errorCode = OSErrorCode error
 
         rkey.events.incl(Event.Error)
@@ -472,14 +502,13 @@ proc selectInto*[T](s: Selector[T], timeout: int,
             rkey.events.incl(Event.Read)
           elif Event.Timer in pkey.events:
             var data: uint64 = 0
-            if posix.read(cint(fdi), addr data,
-                          sizeof(uint64)) != sizeof(uint64):
+            if posix.read(cint(fdi), addr data, sizeof(uint64)) != sizeof(uint64):
               raiseIOSelectorsError(osLastError())
             rkey.events.incl(Event.Timer)
           elif Event.Signal in pkey.events:
             var data = SignalFdInfo()
-            if posix.read(cint(fdi), addr data,
-                          sizeof(SignalFdInfo)) != sizeof(SignalFdInfo):
+            if posix.read(cint(fdi), addr data, sizeof(SignalFdInfo)) !=
+                sizeof(SignalFdInfo):
               raiseIOSelectorsError(osLastError())
             rkey.events.incl(Event.Signal)
           elif Event.Process in pkey.events:
@@ -488,8 +517,8 @@ proc selectInto*[T](s: Selector[T], timeout: int,
               rkey.events.incl(Event.Process)
             else:
               var data = SignalFdInfo()
-              if posix.read(cint(fdi), addr data,
-                            sizeof(SignalFdInfo)) != sizeof(SignalFdInfo):
+              if posix.read(cint(fdi), addr data, sizeof(SignalFdInfo)) !=
+                  sizeof(SignalFdInfo):
                 raiseIOSelectorsError(osLastError())
               if cast[int](data.ssi_pid) == pkey.param:
                 rkey.events.incl(Event.Process)
@@ -498,8 +527,7 @@ proc selectInto*[T](s: Selector[T], timeout: int,
                 continue
           elif Event.User in pkey.events:
             var data: uint64 = 0
-            if posix.read(cint(fdi), addr data,
-                          sizeof(uint64)) != sizeof(uint64):
+            if posix.read(cint(fdi), addr data, sizeof(uint64)) != sizeof(uint64):
               let err = osLastError()
               if err == OSErrorCode(EAGAIN):
                 inc(i)
@@ -513,14 +541,12 @@ proc selectInto*[T](s: Selector[T], timeout: int,
             rkey.events.incl(Event.Read)
           elif Event.Timer in pkey.events:
             var data: uint64 = 0
-            if posix.read(cint(fdi), addr data,
-                          sizeof(uint64)) != sizeof(uint64):
+            if posix.read(cint(fdi), addr data, sizeof(uint64)) != sizeof(uint64):
               raiseIOSelectorsError(osLastError())
             rkey.events.incl(Event.Timer)
           elif Event.User in pkey.events:
             var data: uint64 = 0
-            if posix.read(cint(fdi), addr data,
-                          sizeof(uint64)) != sizeof(uint64):
+            if posix.read(cint(fdi), addr data, sizeof(uint64)) != sizeof(uint64):
               let err = osLastError()
               if err == OSErrorCode(EAGAIN):
                 inc(i)
@@ -553,24 +579,23 @@ proc select*[T](s: Selector[T], timeout: int): seq[ReadyKey] =
 template isEmpty*[T](s: Selector[T]): bool =
   (s.count == 0)
 
-proc contains*[T](s: Selector[T], fd: SocketHandle|int): bool {.inline.} =
+proc contains*[T](s: Selector[T], fd: SocketHandle | int): bool {.inline.} =
   return fd.int < s.numFD and s.fds[fd.int].ident != InvalidIdent
 
-proc getData*[T](s: Selector[T], fd: SocketHandle|int): var T =
+proc getData*[T](s: Selector[T], fd: SocketHandle | int): var T =
   let fdi = int(fd)
   s.checkFd(fdi)
   if fdi in s:
     result = s.fds[fdi].data
 
-proc setData*[T](s: Selector[T], fd: SocketHandle|int, data: T): bool =
+proc setData*[T](s: Selector[T], fd: SocketHandle | int, data: T): bool =
   let fdi = int(fd)
   s.checkFd(fdi)
   if fdi in s:
     s.fds[fdi].data = data
     result = true
 
-template withData*[T](s: Selector[T], fd: SocketHandle|int, value,
-                        body: untyped) =
+template withData*[T](s: Selector[T], fd: SocketHandle | int, value, body: untyped) =
   mixin checkFd
   let fdi = int(fd)
   s.checkFd(fdi)
@@ -578,8 +603,9 @@ template withData*[T](s: Selector[T], fd: SocketHandle|int, value,
     var value = addr(s.fds[fdi].data)
     body
 
-template withData*[T](s: Selector[T], fd: SocketHandle|int, value, body1,
-                        body2: untyped) =
+template withData*[T](
+    s: Selector[T], fd: SocketHandle | int, value, body1, body2: untyped
+) =
   mixin checkFd
   let fdi = int(fd)
   s.checkFd(fdi)

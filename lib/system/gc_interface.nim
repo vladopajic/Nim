@@ -12,8 +12,7 @@ when hasAlloc and not defined(js) and not usesDestructors:
     ## the mark and sweep phase with
     ## `GC_disableMarkAndSweep <#GC_disableMarkAndSweep>`_.
 
-  proc GC_enable*() {.rtl, inl, gcsafe, raises: [].}
-    ## Enables the GC again.
+  proc GC_enable*() {.rtl, inl, gcsafe, raises: [].} ## Enables the GC again.
 
   proc GC_fullCollect*() {.rtl, gcsafe, raises: [].}
     ## Forces a full garbage collection pass.
@@ -44,24 +43,26 @@ when hasAlloc and not defined(js) and not usesDestructors:
   proc GC_unref*(x: string) {.magic: "GCunref", gcsafe, raises: [].}
     ## See the documentation of `GC_ref <#GC_ref,string>`_.
 
-  proc nimGC_setStackBottom*(theStackBottom: pointer) {.compilerRtl, noinline, gcsafe, raises: [].}
+  proc nimGC_setStackBottom*(
+    theStackBottom: pointer
+  ) {.compilerRtl, noinline, gcsafe, raises: [].}
     ## Expands operating GC stack range to `theStackBottom`. Does nothing
-      ## if current stack bottom is already lower than `theStackBottom`.
+    ## if current stack bottom is already lower than `theStackBottom`.
 
 when hasAlloc and defined(js):
-  template GC_disable* =
+  template GC_disable*() =
     {.warning: "GC_disable is a no-op in JavaScript".}
 
-  template GC_enable* =
+  template GC_enable*() =
     {.warning: "GC_enable is a no-op in JavaScript".}
 
-  template GC_fullCollect* =
+  template GC_fullCollect*() =
     {.warning: "GC_fullCollect is a no-op in JavaScript".}
 
-  template GC_enableMarkAndSweep* =
+  template GC_enableMarkAndSweep*() =
     {.warning: "GC_enableMarkAndSweep is a no-op in JavaScript".}
 
-  template GC_disableMarkAndSweep* =
+  template GC_disableMarkAndSweep*() =
     {.warning: "GC_disableMarkAndSweep is a no-op in JavaScript".}
 
   template GC_ref*[T](x: ref T) =

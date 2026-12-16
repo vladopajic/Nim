@@ -65,7 +65,8 @@ runnableExamples:
   # If cmds is not supplied, real arguments will be retrieved by the `os` module
   for kind, key, val in getopt(cmds):
     case kind
-    of cmdEnd: break
+    of cmdEnd:
+      break
     of cmdShortOption, cmdLongOption:
       if val == "":
         output.add("Option: " & key)
@@ -74,14 +75,11 @@ runnableExamples:
     of cmdArgument:
       output.add("Argument: " & key)
 
-  doAssert output == @[
-    "Option: a",
-    "Option: b",
-    "Option and value: e, 5",
-    "Option: foo",
-    "Option and value: bar, 20",
-    "Argument: file.txt"
-  ]
+  doAssert output ==
+    @[
+      "Option: a", "Option: b", "Option and value: e, 5", "Option: foo",
+      "Option and value: bar, 20", "Argument: file.txt",
+    ]
 ##
 ## The `OptParser<#OptParser>`_ can be initialized with
 ## `initOptParser<#initOptParser,string,set[char],seq[string]>`_.
@@ -105,7 +103,7 @@ runnableExamples:
       discard
     of cmdLongOption, cmdShortOption:
       case key
-      of "varName":  # --varName:<value> in the console when executing
+      of "varName": # --varName:<value> in the console when executing
         varName = val.toLowerAscii() # do input sanitization in production
     of cmdEnd:
       discard
@@ -148,17 +146,18 @@ runnableExamples:
   let cmds = "-n:9 --foo:bar".parseCmdLine()
   let parsed = toSeq(cmds.getopt(shortNoVal = {'n'}, longNoVal = @["foo"]))
   for (kind, key, val) in parsed:
-   case kind
-   of cmdEnd: raise newException(AssertionDefect, "Unreachable")
-   of cmdShortOption, cmdLongOption:
-     if key in ["n", "foo"] and val != "":
-       # Substitute for proper error handling in your code
-       discard "Option " & key & " can't take values!"
-     else: discard
-   of cmdArgument: discard
-  doAssert parsed == @[
-   (cmdShortOption, "n", "9"),
-   (cmdLongOption, "foo", "bar")]
+    case kind
+    of cmdEnd:
+      raise newException(AssertionDefect, "Unreachable")
+    of cmdShortOption, cmdLongOption:
+      if key in ["n", "foo"] and val != "":
+        # Substitute for proper error handling in your code
+        discard "Option " & key & " can't take values!"
+      else:
+        discard
+    of cmdArgument:
+      discard
+  doAssert parsed == @[(cmdShortOption, "n", "9"), (cmdLongOption, "foo", "bar")]
 ##
 ## .. Important::
 ##   Next-argument value-taking for short/long options is only enabled when
@@ -171,14 +170,17 @@ runnableExamples:
 ## arguments for those two parameters:
 ##
 runnableExamples:
-
-  proc format(kind: CmdLineKind; key, val: string): string =
+  proc format(kind: CmdLineKind, key, val: string): string =
     case kind
-    of cmdEnd: raise newException(AssertionDefect, "Unreachable")
+    of cmdEnd:
+      raise newException(AssertionDefect, "Unreachable")
     of cmdShortOption, cmdLongOption:
-      if val == "": "Option: " & key
-      else:         "Option and value: " & key & ", " & val
-    of cmdArgument: "Argument: " & key
+      if val == "":
+        "Option: " & key
+      else:
+        "Option and value: " & key & ", " & val
+    of cmdArgument:
+      "Argument: " & key
 
   let cmdLine = "-j4 --first bar"
   var output1, output2: seq[string] = @[]
@@ -187,22 +189,13 @@ runnableExamples:
   for kind, key, val in emptyNoVal.getopt():
     output1.add format(kind, key, val)
 
-  doAssert output1 == @[
-    "Option: j",
-    "Option: 4",
-    "Option: first",
-    "Argument: bar"
-  ]
+  doAssert output1 == @["Option: j", "Option: 4", "Option: first", "Argument: bar"]
 
-  var withNoVal = cmdLine.initOptParser(shortNoVal = {'c'},
-                                  longNoVal = @["second"])
+  var withNoVal = cmdLine.initOptParser(shortNoVal = {'c'}, longNoVal = @["second"])
   for kind, key, val in withNoVal.getopt():
     output2.add format(kind, key, val)
 
-  doAssert output2 == @[
-    "Option and value: j, 4",
-    "Option and value: first, bar"
-  ]
+  doAssert output2 == @["Option and value: j, 4", "Option and value: first, bar"]
 ##
 ## Parser Modes
 ## ============
@@ -342,36 +335,36 @@ import std/os
 when defined(nimscript):
   from std/strutils import toLowerAscii, endsWith
 
-type
-  CliMode* = enum
-    ## Parser behavior profiles used to control parser behavior.
-    ## See `Parser Modes`_ for details.
-    LaxMode, ## The most forgiving mode
-    NimMode, ## Nim parsing rules (default)
-    GnuMode ## GNU-style parsing
+type CliMode* = enum
+  ## Parser behavior profiles used to control parser behavior.
+  ## See `Parser Modes`_ for details.
+  LaxMode ## The most forgiving mode
+  NimMode ## Nim parsing rules (default)
+  GnuMode ## GNU-style parsing
 
-type
-  ParserRules = enum
-    ## Feature flags used to assemble parser behavior for a given mode.
-    prSepAllowDelimBefore,       ## Allow whitespace before an opt-val separator
-    prSepAllowDelimAfter,        ## Allow whitespace after an opt-val separator
-    prShortAllowSep,             ## Allow `-k<separator>val` form
-    prShortBundle,               ## Allow bundling short options behind one '-'
-    prShortValAllowAdjacent,     ## Allow adjacent short option values: `-kval`
-    prShortValAllowNextArg,      ## Allow next-argv short option values: `-k val`
-    prShortValAllowDashLeading,  ## Allow values that start with '-' to be taken
-    prLongAllowSep,              ## Allow `--opt<separator>val` form
-    prLongValAllowNextArg,       ## Allow `--opt val` form, requires non-empty `longNoVal`
-    prSepAllowColon,             ## Allow `:` as an opt-val separator
-    prSepAllowEq,                ## Allow `=` as an opt-val separator
+type ParserRules = enum
+  ## Feature flags used to assemble parser behavior for a given mode.
+  prSepAllowDelimBefore ## Allow whitespace before an opt-val separator
+  prSepAllowDelimAfter ## Allow whitespace after an opt-val separator
+  prShortAllowSep ## Allow `-k<separator>val` form
+  prShortBundle ## Allow bundling short options behind one '-'
+  prShortValAllowAdjacent ## Allow adjacent short option values: `-kval`
+  prShortValAllowNextArg ## Allow next-argv short option values: `-k val`
+  prShortValAllowDashLeading ## Allow values that start with '-' to be taken
+  prLongAllowSep ## Allow `--opt<separator>val` form
+  prLongValAllowNextArg ## Allow `--opt val` form, requires non-empty `longNoVal`
+  prSepAllowColon ## Allow `:` as an opt-val separator
+  prSepAllowEq ## Allow `=` as an opt-val separator
 
 type
   CmdLineKind* = enum ## The detected command line token.
-    cmdEnd,           ## End of command line reached
-    cmdArgument,      ## An argument such as a filename
-    cmdLongOption,    ## A long option such as --option
-    cmdShortOption    ## A short option such as -c
-  OptParser* = object of RootObj ## \
+    cmdEnd ## End of command line reached
+    cmdArgument ## An argument such as a filename
+    cmdLongOption ## A long option such as --option
+    cmdShortOption ## A short option such as -c
+
+  OptParser* = object of RootObj
+    ## \
     ## Implementation of the command line parser.
     ##
     ## To initialize it, use the
@@ -384,12 +377,13 @@ type
     longNoVal: seq[string]
     cmds: seq[string]
     idx: int
-    separators: set[char]        ## Allowed separators for long/short option values
+    separators: set[char] ## Allowed separators for long/short option values
     rules: set[ParserRules]
-    kind*: CmdLineKind           ## The detected command line token
-    key*, val*: string           ## Key and value pair; the key is the option
-                                 ## or the argument, and the value is not "" if
-                                 ## the option was given a value
+    kind*: CmdLineKind ## The detected command line token
+    key*, val*: string
+      ## Key and value pair; the key is the option
+      ## or the argument, and the value is not "" if
+      ## the option was given a value
 
 const DelimSet = {'\t', ' '} ## Allowed delimiters between tokens
 
@@ -397,29 +391,21 @@ func toRules(m: CliMode): set[ParserRules] =
   ## Default rule sets for the given mode `m`
   let
     Common = {
-      prSepAllowEq,
-      prShortValAllowAdjacent,
-      prShortBundle,
-      prLongValAllowNextArg,
+      prSepAllowEq, prShortValAllowAdjacent, prShortBundle, prLongValAllowNextArg,
       prLongAllowSep,
     }
-    Lax = {
-      prSepAllowColon,
-      prSepAllowDelimBefore,
-      prSepAllowDelimAfter,
-      prShortAllowSep,
-    }
-    ShortPosix = {
-      prShortValAllowNextArg,
-      prShortValAllowDashLeading,
-    }
+    Lax =
+      {prSepAllowColon, prSepAllowDelimBefore, prSepAllowDelimAfter, prShortAllowSep}
+    ShortPosix = {prShortValAllowNextArg, prShortValAllowDashLeading}
   case m
-  of LaxMode: Common + Lax + ShortPosix
-  of NimMode: Common + Lax
-  of GnuMode: Common + ShortPosix
+  of LaxMode:
+    Common + Lax + ShortPosix
+  of NimMode:
+    Common + Lax
+  of GnuMode:
+    Common + ShortPosix
 
-proc parseWord(s: string, i: int, w: var string,
-               delim: set[char] = DelimSet): int =
+proc parseWord(s: string, i: int, w: var string, delim: set[char] = DelimSet): int =
   result = i
   if result < s.len and s[result] == '\"':
     inc(result)
@@ -434,48 +420,56 @@ proc parseWord(s: string, i: int, w: var string,
       add(w, s[result])
       inc(result)
 
-proc initOptParser(cmdline: openArray[string];
-                    shortNoVal: set[char];
-                    longNoVal: seq[string];
-                    rules: set[ParserRules]): OptParser =
-  result = OptParser(pos: 0, idx: 0,
-                    cmds: @cmdline,
-                    inShortState: false,
-                    shortNoVal: shortNoVal,
-                    longNoVal: longNoVal,
-                    separators: {},
-                    rules: rules,
-                    kind: cmdEnd,
-                    key: "", val: "",
-                    )
-  if prSepAllowEq    in rules: result.separators.incl('=')
-  if prSepAllowColon in rules: result.separators.incl(':')
+proc initOptParser(
+    cmdline: openArray[string],
+    shortNoVal: set[char],
+    longNoVal: seq[string],
+    rules: set[ParserRules],
+): OptParser =
+  result = OptParser(
+    pos: 0,
+    idx: 0,
+    cmds: @cmdline,
+    inShortState: false,
+    shortNoVal: shortNoVal,
+    longNoVal: longNoVal,
+    separators: {},
+    rules: rules,
+    kind: cmdEnd,
+    key: "",
+    val: "",
+  )
+  if prSepAllowEq in rules:
+    result.separators.incl('=')
+  if prSepAllowColon in rules:
+    result.separators.incl(':')
   if cmdline.len == 0:
     when declared(paramCount):
       when defined(nimscript):
         var ctr = 0
         var firstNimsFound = false
         for i in countup(0, paramCount()):
-          if firstNimsFound: 
+          if firstNimsFound:
             result.cmds[ctr] = paramStr(i)
             inc ctr, 1
           if paramStr(i).toLowerAscii().endsWith(".nims") and not firstNimsFound:
-            firstNimsFound = true 
-            result.cmds = newSeq[string](paramCount()-i)
+            firstNimsFound = true
+            result.cmds = newSeq[string](paramCount() - i)
       else:
         result.cmds = newSeq[string](paramCount())
         for i in countup(1, paramCount()):
-          result.cmds[i-1] = paramStr(i)
+          result.cmds[i - 1] = paramStr(i)
     else:
       # we cannot provide this for NimRtl creation on Posix, because we can't
       # access the command line arguments then!
-      raiseAssert "empty command line given but" &
-        " real command line is not accessible"
+      raiseAssert "empty command line given but" & " real command line is not accessible"
 
-proc initOptParser*(cmdline: seq[string];
-                    shortNoVal: set[char] = {};
-                    longNoVal: seq[string] = @[];
-                    mode: CliMode = NimMode): OptParser =
+proc initOptParser*(
+    cmdline: seq[string],
+    shortNoVal: set[char] = {},
+    longNoVal: seq[string] = @[],
+    mode: CliMode = NimMode,
+): OptParser =
   ## Initializes the command line parser.
   ##
   ## **Parameters:**
@@ -495,15 +489,19 @@ proc initOptParser*(cmdline: seq[string];
   runnableExamples:
     var p = initOptParser()
     p = initOptParser(@["--left", "--debug:3", "-l", "-r:2"])
-    p = initOptParser(@["--left", "--debug:3", "-l", "-r:2"],
-                      shortNoVal = {'l'}, longNoVal = @["left"])
+    p = initOptParser(
+      @["--left", "--debug:3", "-l", "-r:2"], shortNoVal = {'l'}, longNoVal = @["left"]
+    )
   initOptParser(cmdline, shortNoVal, longNoVal, toRules(mode))
 
-proc initOptParser*(cmdline: seq[string],
-                    shortNoVal: set[char] = {},
-                    longNoVal: seq[string] = @[];
-                    allowWhitespaceAfterColon: bool): OptParser {.deprecated:
-      "`allowWhitespaceAfterColon` is deprecated, use parser modes instead".} =
+proc initOptParser*(
+    cmdline: seq[string],
+    shortNoVal: set[char] = {},
+    longNoVal: seq[string] = @[],
+    allowWhitespaceAfterColon: bool,
+): OptParser {.
+    deprecated: "`allowWhitespaceAfterColon` is deprecated, use parser modes instead"
+.} =
   ## This is an overload for continued support of the legacy `allowWhitespaceAfterColon`
   ## option. It modifies the default parser mode so that the passed value is respected.
   ##
@@ -514,13 +512,16 @@ proc initOptParser*(cmdline: seq[string],
   ##   token after the delimiter. When `false`, the value must be in the same
   ##   token as the delimiter.
   var nimrules = toRules(NimMode)
-  if allowWhitespaceAfterColon == false: nimrules.excl prSepAllowDelimAfter
+  if allowWhitespaceAfterColon == false:
+    nimrules.excl prSepAllowDelimAfter
   initOptParser(cmdline, shortNoVal, longNoVal, nimrules)
 
-proc initOptParser*(cmdline = "";
-                    shortNoVal: set[char] = {};
-                    longNoVal: seq[string] = @[];
-                    mode: CliMode = NimMode): OptParser =
+proc initOptParser*(
+    cmdline = "",
+    shortNoVal: set[char] = {},
+    longNoVal: seq[string] = @[],
+    mode: CliMode = NimMode,
+): OptParser =
   ## Initializes the command line parser from a command line string.
   ##
   ## The `cmdline` string is parsed into tokens using shell-like quoting rules.
@@ -544,15 +545,19 @@ proc initOptParser*(cmdline = "";
   runnableExamples:
     var p = initOptParser()
     p = initOptParser("--left --debug:3 -l -r:2")
-    p = initOptParser("--left --debug:3 -l -r:2",
-                      shortNoVal = {'l'}, longNoVal = @["left"])
+    p = initOptParser(
+      "--left --debug:3 -l -r:2", shortNoVal = {'l'}, longNoVal = @["left"]
+    )
   initOptParser(parseCmdLine(cmdline), shortNoVal, longNoVal, toRules(mode))
 
-proc initOptParser*(cmdline = "";
-                    shortNoVal: set[char] = {};
-                    longNoVal: seq[string] = @[];
-                    allowWhitespaceAfterColon: bool): OptParser {.deprecated:
-      "`allowWhitespaceAfterColon` is deprecated, use parser modes instead".} =
+proc initOptParser*(
+    cmdline = "",
+    shortNoVal: set[char] = {},
+    longNoVal: seq[string] = @[],
+    allowWhitespaceAfterColon: bool,
+): OptParser {.
+    deprecated: "`allowWhitespaceAfterColon` is deprecated, use parser modes instead"
+.} =
   ## This is an overload for continued support of the legacy `allowWhitespaceAfterColon`
   ## option. It modifies the default parser mode so that the passed value is respected.
   ##
@@ -563,10 +568,11 @@ proc initOptParser*(cmdline = "";
   ##   token after the delimiter. When `false`, the value must be in the same
   ##   token as the delimiter.
   var nimrules = toRules(NimMode)
-  if allowWhitespaceAfterColon == false: nimrules.excl prSepAllowDelimAfter
+  if allowWhitespaceAfterColon == false:
+    nimrules.excl prSepAllowDelimAfter
   initOptParser(parseCmdLine(cmdline), shortNoVal, longNoVal, nimrules)
 
-proc handleShortOption(p: var OptParser; cmd: string) =
+proc handleShortOption(p: var OptParser, cmd: string) =
   var i = p.pos
   p.kind = cmdShortOption
   if i < cmd.len: # multidigit short option support goes here
@@ -579,17 +585,19 @@ proc handleShortOption(p: var OptParser; cmd: string) =
       p.inShortState = false
 
   proc consumeDelims() =
-    while i < cmd.len and cmd[i] in DelimSet: inc(i)
+    while i < cmd.len and cmd[i] in DelimSet:
+      inc(i)
 
-  proc advance(p: var OptParser; n = 1)=
+  proc advance(p: var OptParser, n = 1) =
     p.inShortState = false
     p.pos = 0
     inc p.idx, n
-    
-  template next(): untyped = p.cmds[p.idx + 1]
 
-  let canTakeVal = card(p.shortNoVal) > 0 and
-    p.key.len > 0 and p.key[0] notin p.shortNoVal
+  template next(): untyped =
+    p.cmds[p.idx + 1]
+
+  let canTakeVal =
+    card(p.shortNoVal) > 0 and p.key.len > 0 and p.key[0] notin p.shortNoVal
 
   if i < cmd.len and cmd[i] in p.separators:
     # separator case
@@ -610,12 +618,10 @@ proc handleShortOption(p: var OptParser; cmd: string) =
     p.val = substr(cmd, i)
     p.advance(1)
     return
-  elif canTakeVal and
-      prShortValAllowNextArg in p.rules and
-      i >= cmd.len and
+  elif canTakeVal and prShortValAllowNextArg in p.rules and i >= cmd.len and
       p.idx + 1 < p.cmds.len and (
-        prShortValAllowDashLeading in p.rules or
-        not (next().len > 0 and next()[0] == '-')):
+    prShortValAllowDashLeading in p.rules or not (next().len > 0 and next()[0] == '-')
+  ):
     # next-argument value
     p.val = next()
     p.advance(2)
@@ -645,13 +651,17 @@ proc next*(p: var OptParser) {.rtl, extern: "npo$1".} =
     return
 
   var i = p.pos
-  template cmd(): untyped = p.cmds[p.idx]
-  template nextArg(): untyped = p.cmds[p.idx + 1]
+  template cmd(): untyped =
+    p.cmds[p.idx]
 
-  proc consumeDelims(cmds: openArray[string]; idx: int) =
-    while i < cmds[idx].len and cmds[idx][i] in DelimSet: inc(i)
+  template nextArg(): untyped =
+    p.cmds[p.idx + 1]
 
-  proc advance(p: var OptParser; n = 1) =
+  proc consumeDelims(cmds: openArray[string], idx: int) =
+    while i < cmds[idx].len and cmds[idx][i] in DelimSet:
+      inc(i)
+
+  proc advance(p: var OptParser, n = 1) =
     p.pos = 0
     inc p.idx, n
 
@@ -675,25 +685,24 @@ proc next*(p: var OptParser) {.rtl, extern: "npo$1".} =
     if i < cmd.len and cmd[i] == '-':
       p.kind = cmdLongOption
       inc(i)
-      i = parseWord(cmd, i, p.key,
-        DelimSet + (if prLongAllowSep in p.rules: p.separators else: {}))
+      i = parseWord(
+        cmd, i, p.key, DelimSet + (if prLongAllowSep in p.rules: p.separators
+        else: {})
+      )
       if prSepAllowDelimBefore in p.rules:
         consumeDelims(p.cmds, p.idx)
       if prLongAllowSep in p.rules and i < cmd.len and cmd[i] in p.separators:
         inc(i)
         if prSepAllowDelimAfter in p.rules:
           consumeDelims(p.cmds, p.idx)
-        if i >= cmd.len and p.idx + 1 < p.cmds.len and
-            prSepAllowDelimAfter in p.rules:
+        if i >= cmd.len and p.idx + 1 < p.cmds.len and prSepAllowDelimAfter in p.rules:
           p.val = nextArg()
           p.advance(2)
         else:
           p.val = cmd.substr(i)
           p.advance(1)
-      elif prLongValAllowNextArg in p.rules and
-          len(p.longNoVal) > 0 and
-          p.key notin p.longNoVal and
-          p.idx + 1 < p.cmds.len:
+      elif prLongValAllowNextArg in p.rules and len(p.longNoVal) > 0 and
+          p.key notin p.longNoVal and p.idx + 1 < p.cmds.len:
         p.val = nextArg()
         p.advance(2)
       else:
@@ -722,7 +731,7 @@ when declared(quoteShellCommand):
       var p = initOptParser("--left -r:2 -- foo.txt bar.txt")
       while true:
         p.next()
-        if p.kind == cmdLongOption and p.key == "":  # Look for "--"
+        if p.kind == cmdLongOption and p.key == "": # Look for "--"
           break
       doAssert p.cmdLineRest == "foo.txt bar.txt"
     result = p.cmds[p.idx .. ^1].quoteShellCommand
@@ -737,14 +746,14 @@ proc remainingArgs*(p: OptParser): seq[string] {.rtl, extern: "npo$1".} =
     var p = initOptParser("--left -r:2 -- foo.txt bar.txt")
     while true:
       p.next()
-      if p.kind == cmdLongOption and p.key == "":  # Look for "--"
+      if p.kind == cmdLongOption and p.key == "": # Look for "--"
         break
     doAssert p.remainingArgs == @["foo.txt", "bar.txt"]
   result = @[]
-  for i in p.idx..<p.cmds.len: result.add p.cmds[i]
+  for i in p.idx ..< p.cmds.len:
+    result.add p.cmds[i]
 
-iterator getopt*(p: var OptParser): tuple[kind: CmdLineKind, key,
-    val: string] =
+iterator getopt*(p: var OptParser): tuple[kind: CmdLineKind, key, val: string] =
   ## Convenience iterator for iterating over the given
   ## `OptParser<#OptParser>`_.
   ##
@@ -756,8 +765,11 @@ iterator getopt*(p: var OptParser): tuple[kind: CmdLineKind, key,
   ##
   runnableExamples:
     # these are placeholders, of course
-    proc writeHelp() = discard
-    proc writeVersion() = discard
+    proc writeHelp() =
+      discard
+
+    proc writeVersion() =
+      discard
 
     var filename: string = ""
     var p = initOptParser("--left --debug:3 -l -r:2")
@@ -768,9 +780,12 @@ iterator getopt*(p: var OptParser): tuple[kind: CmdLineKind, key,
         filename = key
       of cmdLongOption, cmdShortOption:
         case key
-        of "help", "h": writeHelp()
-        of "version", "v": writeVersion()
-      of cmdEnd: assert(false) # cannot happen
+        of "help", "h":
+          writeHelp()
+        of "version", "v":
+          writeVersion()
+      of cmdEnd:
+        assert(false) # cannot happen
     if filename == "":
       # no filename has been given, so we show the help
       writeHelp()
@@ -778,14 +793,16 @@ iterator getopt*(p: var OptParser): tuple[kind: CmdLineKind, key,
   p.idx = 0
   while true:
     next(p)
-    if p.kind == cmdEnd: break
+    if p.kind == cmdEnd:
+      break
     yield (p.kind, p.key, p.val)
 
-iterator getopt*(cmdline: seq[string] = @[];
-                  shortNoVal: set[char] = {};
-                  longNoVal: seq[string] = @[];
-                  mode: CliMode = NimMode):
-            tuple[kind: CmdLineKind, key, val: string] =
+iterator getopt*(
+    cmdline: seq[string] = @[],
+    shortNoVal: set[char] = {},
+    longNoVal: seq[string] = @[],
+    mode: CliMode = NimMode,
+): tuple[kind: CmdLineKind, key, val: string] =
   ## Convenience iterator for iterating over command line arguments.
   ##
   ## This creates a new `OptParser<#OptParser>`_. If no command line
@@ -829,12 +846,13 @@ iterator getopt*(cmdline: seq[string] = @[];
   ##     # no filename has been written, so we show the help
   ##     writeHelp()
   ##   ```
-  var p = initOptParser(cmdline, shortNoVal = shortNoVal,
-      longNoVal = longNoVal,
-      rules = toRules(mode))
+  var p = initOptParser(
+    cmdline, shortNoVal = shortNoVal, longNoVal = longNoVal, rules = toRules(mode)
+  )
   while true:
     next(p)
-    if p.kind == cmdEnd: break
+    if p.kind == cmdEnd:
+      break
     yield (p.kind, p.key, p.val)
 
 {.pop.}

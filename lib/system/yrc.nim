@@ -156,7 +156,7 @@ when not defined(nimony): # nimony's system brings a spinning Lock/Cond
 
 const
   NumStripes = 64
-  QueueSize {.intdefine.} = 256   # override with -d:QueueSize=N
+  QueueSize {.intdefine.} = 256 # override with -d:QueueSize=N
 
   # rc-word flag bits, layout shared with ORC. YRC does no tricolor
   # marking; colorMask survives only for the debug printout.
@@ -176,8 +176,7 @@ const
   colorMask = 0b011
   logOrc = defined(nimArcIds)
 
-type
-  TraceProc = proc (p, env: pointer) {.nimcall, gcsafe, raises: [].}
+type TraceProc = proc(p, env: pointer) {.nimcall, gcsafe, raises: [].}
 
 # Direct atomic incRefs are the default: `nimAsgnYrc` already increments that
 # way, and commit-time rc validation observes them. Define `nimYrcIncQueue`
@@ -192,21 +191,29 @@ const useIncQueue = defined(nimYrcIncQueue) and not defined(nimYrcDirectIncs)
 const useAtomicRc = not useIncQueue or hasThreadSupport
 
 when useAtomicRc:
-  template color(c: Cell): int = atomicLoadN(addr c.rc, ATOMIC_ACQUIRE) and colorMask
-  template loadRc(c: Cell): int = atomicLoadN(addr c.rc, ATOMIC_ACQUIRE)
+  template color(c: Cell): int =
+    atomicLoadN(addr c.rc, ATOMIC_ACQUIRE) and colorMask
+
+  template loadRc(c: Cell): int =
+    atomicLoadN(addr c.rc, ATOMIC_ACQUIRE)
+
   template trialDec(c: Cell) =
     discard atomicFetchAdd(addr c.rc, -rcIncrement, ATOMIC_ACQ_REL)
+
   template trialInc(c: Cell) =
     discard atomicFetchAdd(addr c.rc, rcIncrement, ATOMIC_ACQ_REL)
-  template rcClearFlag(c: Cell; flag: int) =
+
+  template rcClearFlag(c: Cell, flag: int) =
     block:
       var expected = atomicLoadN(addr c.rc, ATOMIC_RELAXED)
       while true:
         let desired = expected and not flag
-        if atomicCompareExchangeN(addr c.rc, addr expected, desired, true,
-                                   ATOMIC_ACQ_REL, ATOMIC_RELAXED):
+        if atomicCompareExchangeN(
+          addr c.rc, addr expected, desired, true, ATOMIC_ACQ_REL, ATOMIC_RELAXED
+        ):
           break
-  template rcTestSetFlag(c: Cell; flag: int): bool =
+
+  template rcTestSetFlag(c: Cell, flag: int): bool =
     ## Atomically set `flag`; evaluates to true iff THIS call set it (it
     ## was clear). Candidate registration must win this race so that a
     ## cell sits in at most one candidate buffer.
@@ -214,13 +221,21 @@ when useAtomicRc:
       var expected = atomicLoadN(addr c.rc, ATOMIC_RELAXED)
       var won = false
       while (expected and flag) == 0:
-        if atomicCompareExchangeN(addr c.rc, addr expected, expected or flag,
-                                   true, ATOMIC_ACQ_REL, ATOMIC_RELAXED):
+        if atomicCompareExchangeN(
+          addr c.rc,
+          addr expected,
+          expected or flag,
+          true,
+          ATOMIC_ACQ_REL,
+          ATOMIC_RELAXED,
+        ):
           won = true
           break
       won
-  template rcSetFlag(c: Cell; flag: int) =
+
+  template rcSetFlag(c: Cell, flag: int) =
     discard atomicFetchOr(addr c.rc, flag, ATOMIC_ACQ_REL)
+
   template rcRegisterOrMarkLost(c: Cell): bool =
     ## `rcTestSetFlag(c, inRootsFlag)`, except that losing the race to a
     ## slice in flight sets `regLostFlag` in the SAME CAS: a separate store
@@ -229,15 +244,22 @@ when useAtomicRc:
       var expected = atomicLoadN(addr c.rc, ATOMIC_RELAXED)
       var won = false
       while true:
-        let desired = if (expected and inRootsFlag) == 0: expected or inRootsFlag
-                      elif (expected and inSliceFlag) != 0: expected or regLostFlag
-                      else: expected
-        if desired == expected: break
-        if atomicCompareExchangeN(addr c.rc, addr expected, desired, true,
-                                   ATOMIC_ACQ_REL, ATOMIC_RELAXED):
+        let desired =
+          if (expected and inRootsFlag) == 0:
+            expected or inRootsFlag
+          elif (expected and inSliceFlag) != 0:
+            expected or regLostFlag
+          else:
+            expected
+        if desired == expected:
+          break
+        if atomicCompareExchangeN(
+          addr c.rc, addr expected, desired, true, ATOMIC_ACQ_REL, ATOMIC_RELAXED
+        ):
           won = (expected and inRootsFlag) == 0
           break
       won
+
   template rcReleaseSliceFlag(c: Cell): bool =
     ## Give up a slice entry's `inRootsFlag` unless a registration was lost
     ## to it meanwhile; then keep the flag (true) and only drop the mark.
@@ -246,49 +268,68 @@ when useAtomicRc:
     block:
       var expected = atomicLoadN(addr c.rc, ATOMIC_RELAXED)
       while true:
-        let desired = if (expected and regLostFlag) != 0:
-                        expected and not (regLostFlag or inSliceFlag)
-                      else: expected and not (inRootsFlag or inSliceFlag)
-        if atomicCompareExchangeN(addr c.rc, addr expected, desired, true,
-                                   ATOMIC_ACQ_REL, ATOMIC_RELAXED):
+        let desired =
+          if (expected and regLostFlag) != 0:
+            expected and not (regLostFlag or inSliceFlag)
+          else:
+            expected and not (inRootsFlag or inSliceFlag)
+        if atomicCompareExchangeN(
+          addr c.rc, addr expected, desired, true, ATOMIC_ACQ_REL, ATOMIC_RELAXED
+        ):
           break
       (expected and regLostFlag) != 0
+
 else:
-  template color(c: Cell): int = c.rc and colorMask
-  template loadRc(c: Cell): int = c.rc
-  template trialDec(c: Cell) = c.rc = c.rc -% rcIncrement
-  template trialInc(c: Cell) = c.rc = c.rc +% rcIncrement
-  template rcClearFlag(c: Cell; flag: int) = c.rc = c.rc and not flag
-  template rcTestSetFlag(c: Cell; flag: int): bool =
+  template color(c: Cell): int =
+    c.rc and colorMask
+
+  template loadRc(c: Cell): int =
+    c.rc
+
+  template trialDec(c: Cell) =
+    c.rc = c.rc -% rcIncrement
+
+  template trialInc(c: Cell) =
+    c.rc = c.rc +% rcIncrement
+
+  template rcClearFlag(c: Cell, flag: int) =
+    c.rc = c.rc and not flag
+
+  template rcTestSetFlag(c: Cell, flag: int): bool =
     block:
       let won = (c.rc and flag) == 0
-      if won: c.rc = c.rc or flag
+      if won:
+        c.rc = c.rc or flag
       won
-  template rcSetFlag(c: Cell; flag: int) = c.rc = c.rc or flag
+
+  template rcSetFlag(c: Cell, flag: int) =
+    c.rc = c.rc or flag
+
   template rcRegisterOrMarkLost(c: Cell): bool =
     block:
       let won = (c.rc and inRootsFlag) == 0
-      if won: c.rc = c.rc or inRootsFlag
-      elif (c.rc and inSliceFlag) != 0: c.rc = c.rc or regLostFlag
+      if won:
+        c.rc = c.rc or inRootsFlag
+      elif (c.rc and inSliceFlag) != 0:
+        c.rc = c.rc or regLostFlag
       won
+
   template rcReleaseSliceFlag(c: Cell): bool =
     block:
       let kept = (c.rc and regLostFlag) != 0
       c.rc = c.rc and not (inSliceFlag or (if kept: regLostFlag else: inRootsFlag))
       kept
 
-const
-  optimizedOrc = false
+const optimizedOrc = false
 
 # ---------------- side structure for capture ----------------
 
-type
-  RawSeq[T] = object
-    ## growable array of plain scalars, allocation idiom as in CellSeq
-    len, cap: int
-    d: ptr UncheckedArray[T]
+type RawSeq[T] = object
+  ## growable array of plain scalars, allocation idiom as in CellSeq
+  len, cap: int
+  d: ptr UncheckedArray[T]
 
-proc resize[T](s: var RawSeq[T]; minCap: int) =
+proc resize[T](s: var RawSeq[T], minCap: int) =
   s.cap = max(minCap, s.cap div 2 +% s.cap)
   let newSize = s.cap *% sizeof(T)
   when compileOption("threads"):
@@ -296,12 +337,13 @@ proc resize[T](s: var RawSeq[T]; minCap: int) =
   else:
     s.d = cast[ptr UncheckedArray[T]](realloc(s.d, cast[Natural](newSize)))
 
-proc add[T](s: var RawSeq[T]; v: T) {.inline.} =
-  if s.len >= s.cap: resize(s, s.len +% 1)
+proc add[T](s: var RawSeq[T], v: T) {.inline.} =
+  if s.len >= s.cap:
+    resize(s, s.len +% 1)
   s.d[s.len] = v
   s.len = s.len +% 1
 
-proc addUnchecked[T](s: var RawSeq[T]; v: T) {.inline.} =
+proc addUnchecked[T](s: var RawSeq[T], v: T) {.inline.} =
   ## `add` without the capacity branch; the caller guarantees the room.
   ## Used by `claimCell`, which reserves for all four of its arrays at once.
   s.d[s.len] = v
@@ -311,7 +353,7 @@ proc pop[T](s: var RawSeq[T]): T {.inline.} =
   s.len = s.len -% 1
   result = s.d[s.len]
 
-proc init[T](s: var RawSeq[T]; cap: int = 256) =
+proc init[T](s: var RawSeq[T], cap: int = 256) =
   s.len = 0
   s.cap = cap
   when compileOption("threads"):
@@ -329,8 +371,9 @@ proc deinit[T](s: var RawSeq[T]) =
   s.len = 0
   s.cap = 0
 
-proc setLenZeroed[T](s: var RawSeq[T]; n: int) =
-  if s.cap < n: resize(s, n)
+proc setLenZeroed[T](s: var RawSeq[T], n: int) =
+  if s.cap < n:
+    resize(s, n)
   s.len = n
   zeroMem(s.d, n *% sizeof(T))
 
@@ -344,9 +387,9 @@ type
     val: pointer
 
   TarjanFrame = object
-    u: int32     # dense index of the cell this frame belongs to
+    u: int32 # dense index of the cell this frame belongs to
     ebase: int32 # edges.len when this cell's frame was pushed
-    base: int    # traceStack.len before this cell's trace ran
+    base: int # traceStack.len before this cell's trace ran
 
   CaptureRec = object
     ## per captured cell, position == Tarjan discovery index; one record so
@@ -355,20 +398,20 @@ type
     ## most once per survivor (e.g. the survival age) stays in a side array.
     cell: Cell
     desc: PNimTypeV2
-    rcWord: int               # rc word as captured
+    rcWord: int # rc word as captured
     lowlink: int32
-    selfRefs: int32           # self edges, folded out of the edge array
+    selfRefs: int32 # self edges, folded out of the edge array
 
   SccRec = object
     ## per SCC of the condensation; the deadness pass reads all of these
     ## fields together, so one record per SCC beats parallel arrays. The
     ## array carries a sentinel record at [nScc]: memStart/crossOff are
     ## prefix offsets, an SCC's slice is [s]..<[s+1].
-    sumRefs: int              # sum of member reference counts
-    internal: int             # number of intra-SCC edges
-    deadIn: int               # number of edges from dead SCCs
-    memStart: int32           # offset into sccMembers
-    crossOff: int32           # offset into crossTgt (cross edges by source)
+    sumRefs: int # sum of member reference counts
+    internal: int # number of intra-SCC edges
+    deadIn: int # number of edges from dead SCCs
+    memStart: int32 # offset into sccMembers
+    crossOff: int32 # offset into crossTgt (cross edges by source)
     flags: uint8
 
   CaptureBufs = object
@@ -376,26 +419,28 @@ type
     ## threadvar) and persistent across collections, so that frequent
     ## small collections don't pay per-collection allocations
     recs: RawSeq[CaptureRec]
-    sccIdx: RawSeq[int32]     # per captured cell: its SCC, -1 while the cell
-                              # is on the Tarjan stack. Deliberately NOT a
-                              # CaptureRec field: it is read once per captured
-                              # EDGE, and a 4-byte stride keeps that array
-                              # L1-resident where a 32-byte record stride would
-                              # miss on almost every edge.
+    sccIdx: RawSeq[int32]
+      # per captured cell: its SCC, -1 while the cell
+      # is on the Tarjan stack. Deliberately NOT a
+      # CaptureRec field: it is read once per captured
+      # EDGE, and a 4-byte stride keeps that array
+      # L1-resident where a 32-byte record stride would
+      # miss on almost every edge.
     tstack: RawSeq[int32]
     frames: RawSeq[TarjanFrame]
-    edges: RawSeq[int32]      # PENDING out-edge targets (dense indices) of the
-                              # SCCs still being built. An SCC's edges are
-                              # classified and dropped the moment it is emitted
-                              # (see `capture`), so this stays proportional to
-                              # the DFS frontier, not to the captured graph.
+    edges: RawSeq[int32]
+      # PENDING out-edge targets (dense indices) of the
+      # SCCs still being built. An SCC's edges are
+      # classified and dropped the moment it is emitted
+      # (see `capture`), so this stays proportional to
+      # the DFS frontier, not to the captured graph.
     sccs: RawSeq[SccRec]
     sccMembers: RawSeq[int32]
     crossTgt: RawSeq[int32]
-    crossPend: CellSeq[Cell]  # our cells with an edge into another active collection
-    prunedSrc: RawSeq[int32]  # dense indices of cells with pruned out-edges
-    prunedTgt: CellSeq[Cell]  # epoch-stamped targets we did not descend into
-    ages: RawSeq[int32]       # per captured cell: captures survived so far
+    crossPend: CellSeq[Cell] # our cells with an edge into another active collection
+    prunedSrc: RawSeq[int32] # dense indices of cells with pruned out-edges
+    prunedTgt: CellSeq[Cell] # epoch-stamped targets we did not descend into
+    ages: RawSeq[int32] # per captured cell: captures survived so far
     slots: RawSeq[ptr pointer]
       ## Field addresses seen in capture. The allDead commit path nils these
       ## without re-tracing (dead cells are immutable, so the snapshot is
@@ -417,18 +462,20 @@ var gCap {.threadvar.}: CaptureBufs
 const
   flagDead = 1'u8
   flagForcedLive = 2'u8
-  flagDirty = 4'u8   # a member's reference set changed during capture
-  flagPruned = 8'u8  # an out-edge was pruned via an epoch stamp: a "live"
-                     # verdict may lean on stale stamps, keep it examinable
+  flagDirty = 4'u8 # a member's reference set changed during capture
+  flagPruned = 8'u8
+    # an out-edge was pruned via an epoch stamp: a "live"
+    # verdict may lean on stale stamps, keep it examinable
 
 when defined(nimony):
   # Nimony's type descriptor is a single compiler-generated "cell operation":
   # `desc(cell, env)` traces the payload into `env`, `desc(cell, nil)` destroys
   # the payload and frees the cell.
-  proc trace(s: Cell; desc: PNimTypeV2; j: var GcEnv) {.inline.} =
+  proc trace(s: Cell, desc: PNimTypeV2, j: var GcEnv) {.inline.} =
     desc(s, addr(j))
+
 else:
-  proc trace(s: Cell; desc: PNimTypeV2; j: var GcEnv) {.inline.} =
+  proc trace(s: Cell, desc: PNimTypeV2, j: var GcEnv) {.inline.} =
     if desc.traceImpl != nil:
       var p = s +! sizeof(RefHeader)
       cast[TraceProc](desc.traceImpl)(p, addr(j))
@@ -449,37 +496,35 @@ else:
 # long-lived live structures are traced once per epoch instead of once per
 # collection. Roots always bypass the stamp: every death has a dec-witness
 # that gets registered, and registered cells are always scanned as roots.
-type
-  CollCtx = object
-    ## This thread's collector context, in ONE threadvar rather than one per
-    ## field. macOS resolves every `{.threadvar.}` access through a
-    ## `tlv_get_addr` thunk — an indirect call, not a register-relative load
-    ## — so N separate threadvars cost N calls in a function while N fields
-    ## of one cost ONE. The hot collector paths hoist `addr gCtx` once and
-    ## pass the pointer down; `claimCell` (entered once per captured cell)
-    ## and `rememberGenSuspect` (once per young→old dec) resolve no TLS at
-    ## all. Add new collector-thread state HERE rather than as a fresh
-    ## threadvar, or that win is given straight back.
-    ##
-    ## `tag`/`slot`/`epochStamp`/`amSolo` are per-collection and set by
-    ## `startCollection`; the rest persists across collections.
-    tag: int64
-    slot: int
-    epochStamp: int64   ## this collection's epoch, as a stamp word
-    amSolo: bool
-    parked: bool        ## this collection parked its batch (keeps its tag)
-    genSuspects: CellSeq[Cell]
-      ## Stamped cells that received a young→old commit dec this epoch
-      ## without an RC death blow. Not roots (so minor collects keep
-      ## pruning); flushed into `gLocalRoots` when `gEpoch` advances — see
-      ## `flushGenSuspects`. Holds `inRootsFlag` on every entry, which is
-      ## what keeps the cells alive while listed.
-    seenEpoch: int
-      ## Last epoch for which this thread flushed `genSuspects`.
-    genFlushReady: bool
-      ## False until the first `flushGenSuspects` call (a zeroed context has
-      ## `seenEpoch == 0 == gEpoch`, so the flag distinguishes "never
-      ## flushed" from "already flushed epoch 0").
+type CollCtx = object
+  ## This thread's collector context, in ONE threadvar rather than one per
+  ## field. macOS resolves every `{.threadvar.}` access through a
+  ## `tlv_get_addr` thunk — an indirect call, not a register-relative load
+  ## — so N separate threadvars cost N calls in a function while N fields
+  ## of one cost ONE. The hot collector paths hoist `addr gCtx` once and
+  ## pass the pointer down; `claimCell` (entered once per captured cell)
+  ## and `rememberGenSuspect` (once per young→old dec) resolve no TLS at
+  ## all. Add new collector-thread state HERE rather than as a fresh
+  ## threadvar, or that win is given straight back.
+  ##
+  ## `tag`/`slot`/`epochStamp`/`amSolo` are per-collection and set by
+  ## `startCollection`; the rest persists across collections.
+  tag: int64
+  slot: int
+  epochStamp: int64 ## this collection's epoch, as a stamp word
+  amSolo: bool
+  parked: bool ## this collection parked its batch (keeps its tag)
+  genSuspects: CellSeq[Cell]
+    ## Stamped cells that received a young→old commit dec this epoch
+    ## without an RC death blow. Not roots (so minor collects keep
+    ## pruning); flushed into `gLocalRoots` when `gEpoch` advances — see
+    ## `flushGenSuspects`. Holds `inRootsFlag` on every entry, which is
+    ## what keeps the cells alive while listed.
+  seenEpoch: int ## Last epoch for which this thread flushed `genSuspects`.
+  genFlushReady: bool
+    ## False until the first `flushGenSuspects` call (a zeroed context has
+    ## `seenEpoch == 0 == gEpoch`, so the flag distinguishes "never
+    ## flushed" from "already flushed epoch 0").
 
 const
   MaxPar {.intdefine.} = 256
@@ -490,9 +535,9 @@ const
   ParSlots = MaxPar
 
 var
-  gMergeLock: Lock                       # protects the tag slots + orphaned roots
-  gActiveTags: array[ParSlots, int64]    # 0 = free slot
-  gSlotPhase: array[ParSlots, int]       # 0 idle, 1 capturing, 2 committing
+  gMergeLock: Lock # protects the tag slots + orphaned roots
+  gActiveTags: array[ParSlots, int64] # 0 = free slot
+  gSlotPhase: array[ParSlots, int] # 0 idle, 1 capturing, 2 committing
   gParSlots: int = 1
     ## How many slots are IN PLAY. Every scan below runs over this prefix
     ## rather than over the whole table, and it is raised (under gMergeLock,
@@ -505,43 +550,45 @@ var
     ## later, they PARKED in `parkUntil(anySlotFree())` waiting for a slot
     ## (32 threads against 8 slots: 6.3s vs 2.6s with a slot each).
     ## Starting at 1 also means single-threaded programs scan one entry.
-  gSoloCapture: int                      # a solo collection is in its capture phase
+  gSoloCapture: int # a solo collection is in its capture phase
   gTagCounter: int64
   gCtx {.threadvar.}: CollCtx
-  gEpoch: int                            # advanced every YrcEpochLen collections
+  gEpoch: int # advanced every YrcEpochLen collections
   gCollectionCounter: int
-  gWaitLock: Lock                        # pairs gWaitCond's wait/broadcast; leaf
-  gWaitCond: Cond                        # signaled on capture-end and collection-finish
+  gWaitLock: Lock # pairs gWaitCond's wait/broadcast; leaf
+  gWaitCond: Cond # signaled on capture-end and collection-finish
 
 const
   SpinBeforePark = 4000
-  YrcEpochLen {.intdefine.} = 64  # collections per epoch; bounds how long a
-                                  # stale "proven live" stamp defers rescans.
-                                  # Short epochs (≲ 4) resonate with the
-                                  # adaptive threshold: pruned collections are
-                                  # cheap, so collections speed up — and with
-                                  # them the epoch clock, forcing full re-traces
-                                  # MORE often than no stamps at all. 64 sits
-                                  # clear of that. A WORK-based clock (advance
-                                  # per N cells traced, decoupled from the
-                                  # collection count) was tried to kill the
-                                  # resonance at its root; it lost on webbench
-                                  # at every threshold — both slower (~65-90 vs
-                                  # ~50 ms) and ~30% more float — because
-                                  # pruning shrinks trace work, so the clock
-                                  # stalls exactly when a long-lived web should
-                                  # be re-examined. The resonance only bites
-                                  # below ~4, which 64 already avoids, so there
-                                  # was no live problem to trade float for.
-  YrcPromoteAge {.intdefine.} = 3 # captures a cell must survive before its
-                                  # stamp prunes. Die-young data must never
-                                  # be deferred: torcbench-style lists are
-                                  # traced ~2x per lifetime (the second trace
-                                  # is usually the last), so promoting at 2
-                                  # doubles worker maxMem via death floats;
-                                  # at 3 the floats vanish while long-lived
-                                  # webs (traced >> 3x) keep the full win
-  epochBase = 0x40000000          # stamp namespace: tags stay below this
+  YrcEpochLen {.intdefine.} = 64
+    # collections per epoch; bounds how long a
+    # stale "proven live" stamp defers rescans.
+    # Short epochs (≲ 4) resonate with the
+    # adaptive threshold: pruned collections are
+    # cheap, so collections speed up — and with
+    # them the epoch clock, forcing full re-traces
+    # MORE often than no stamps at all. 64 sits
+    # clear of that. A WORK-based clock (advance
+    # per N cells traced, decoupled from the
+    # collection count) was tried to kill the
+    # resonance at its root; it lost on webbench
+    # at every threshold — both slower (~65-90 vs
+    # ~50 ms) and ~30% more float — because
+    # pruning shrinks trace work, so the clock
+    # stalls exactly when a long-lived web should
+    # be re-examined. The resonance only bites
+    # below ~4, which 64 already avoids, so there
+    # was no live problem to trade float for.
+  YrcPromoteAge {.intdefine.} = 3
+    # captures a cell must survive before its
+    # stamp prunes. Die-young data must never
+    # be deferred: torcbench-style lists are
+    # traced ~2x per lifetime (the second trace
+    # is usually the last), so promoting at 2
+    # doubles worker maxMem via death floats;
+    # at 3 the floats vanish while long-lived
+    # webs (traced >> 3x) keep the full win
+  epochBase = 0x40000000 # stamp namespace: tags stay below this
   epochMask = 0x3FFFFFFF
 
 # Every packed word in this file squeezes two 32-bit fields into one int64 as
@@ -553,11 +600,17 @@ const
 # keeps it positive and needs no mask. The low half is the one that needs
 # masking: `shl 32` left the high half sitting above it, and `and 0xFFFFFFFF`
 # is what clears those bits back out.
-template loWord(w: int64): int64 = w and 0xFFFFFFFF
+template loWord(w: int64): int64 =
+  w and 0xFFFFFFFF
 
-template epochStamp(e: int): int64 = int64(epochBase or (e and epochMask)) shl 32
-template stampAge(w: int64): int = int(loWord(w))
-template isEpochStamp(w: int64): bool = (w shr 32) >= epochBase
+template epochStamp(e: int): int64 =
+  int64(epochBase or (e and epochMask)) shl 32
+
+template stampAge(w: int64): int =
+  int(loWord(w))
+
+template isEpochStamp(w: int64): bool =
+  (w shr 32) >= epochBase
 
 template parkUntil(cond: untyped) =
   ## Bounded spin (collections transition in microseconds when the system is
@@ -588,7 +641,8 @@ proc slotsInPlay(): int {.inline, ensures: (0 <= result and result <= MaxPar).} 
   ## the slot that wrote the tag. `gParSlots` only ever grows, so a scan
   ## over this prefix can never shrink under a reader.
   result = atomicLoadN(addr gParSlots, ATOMIC_ACQUIRE)
-  {.assume: 0 <= result and result <= MaxPar.} # raised only under gMergeLock, capped there
+  {.assume: 0 <= result and result <= MaxPar.}
+    # raised only under gMergeLock, capped there
 
 proc anySlotFree(): bool {.inline.} =
   result = false
@@ -596,11 +650,12 @@ proc anySlotFree(): bool {.inline.} =
     if atomicLoadN(addr gActiveTags[sl], ATOMIC_ACQUIRE) == 0:
       return true
 
-template isStamped(c: Cell; ctx: ptr CollCtx): bool =
+template isStamped(c: Cell, ctx: ptr CollCtx): bool =
   # "stamped" means: claimed by THIS collection. A relaxed load suffices:
   # only this thread ever stores ctx.tag, and any stale read of a foreign
   # value routes into claimCell which re-validates with acquire + CAS.
   (atomicLoadN(addr c.rootIdx, ATOMIC_RELAXED) shr 32) == ctx.tag
+
 template denseIdx(c: Cell): int32 =
   int32(loWord(atomicLoadN(addr c.rootIdx, ATOMIC_RELAXED)))
 
@@ -611,56 +666,53 @@ proc isActiveTag(t: int64): bool {.inline.} =
       if atomicLoadN(addr gActiveTags[s], ATOMIC_ACQUIRE) == t:
         return true
 
-type
-  Stripe = object
-    consumerLock: Lock
-      ## consumers (drains) exclude each other; producers and the
-      ## validation peek are lock-free
-    toIncLen: int     # reservation counters; may exceed QueueSize under
-    toDecLen: int     # overflow — reservations past QueueSize never write
-    toInc: array[QueueSize, Cell]
-      ## produced lock-free: reserve via fetch-add, publish the cell with
-      ## an atomic EXCHANGE (non-nil = ready; globals start zeroed and the
-      ## consumer nils consumed slots). The publish must be an RMW, not a
-      ## release store: a queued inc means the rc word UNDER-counts a live
-      ## reference, so the validation peek must reliably observe every
-      ## entry of a completed barrier — an RMW is globally ordered when it
-      ## retires, a release store could still sit in a store buffer.
-    toDec: array[QueueSize, (Cell, PNimTypeV2)]
-      ## produced lock-free: reserve via fetch-add, store the cell, then
-      ## publish by storing the desc with release order (desc != nil =
-      ## ready). A plain release suffices here: a pending dec leaves the
-      ## target's rc with an unexplained surplus that forces it live even
-      ## if a peek misses the entry.
+type Stripe = object
+  consumerLock: Lock
+    ## consumers (drains) exclude each other; producers and the
+    ## validation peek are lock-free
+  toIncLen: int # reservation counters; may exceed QueueSize under
+  toDecLen: int # overflow — reservations past QueueSize never write
+  toInc: array[QueueSize, Cell]
+    ## produced lock-free: reserve via fetch-add, publish the cell with
+    ## an atomic EXCHANGE (non-nil = ready; globals start zeroed and the
+    ## consumer nils consumed slots). The publish must be an RMW, not a
+    ## release store: a queued inc means the rc word UNDER-counts a live
+    ## reference, so the validation peek must reliably observe every
+    ## entry of a completed barrier — an RMW is globally ordered when it
+    ## retires, a release store could still sit in a store buffer.
+  toDec: array[QueueSize, (Cell, PNimTypeV2)]
+    ## produced lock-free: reserve via fetch-add, store the cell, then
+    ## publish by storing the desc with release order (desc != nil =
+    ## ready). A plain release suffices here: a pending dec leaves the
+    ## target's rc with an unexplained surplus that forces it live even
+    ## if a peek misses the entry.
 
-type
-  PreventThreadFromCollectProc* = proc(): bool {.nimcall, gcsafe, raises: [].}
-    ## Callback run before this thread runs the cycle collector.
-    ## Return `true` to allow collection, `false` to skip (e.g. real-time thread).
-    ## Invoked lock-free before this thread would start a collection;
-    ## must not call back into YRC.
+type PreventThreadFromCollectProc* = proc(): bool {.nimcall, gcsafe, raises: [].}
+  ## Callback run before this thread runs the cycle collector.
+  ## Return `true` to allow collection, `false` to skip (e.g. real-time thread).
+  ## Invoked lock-free before this thread would start a collection;
+  ## must not call back into YRC.
 
-const
-  YrcMaxPending {.intdefine.} = 4
-    ## Parked batches per thread. With one, a collection whose predecessor's
-    ## watched captures are still running must BLOCK until they end; at 16
-    ## threads that wait was ~15% of collection time. With more, it only
-    ## blocks once every entry is still waiting.
+const YrcMaxPending {.intdefine.} = 4
+  ## Parked batches per thread. With one, a collection whose predecessor's
+  ## watched captures are still running must BLOCK until they end; at 16
+  ## threads that wait was ~15% of collection time. With more, it only
+  ## blocks once every entry is still waiting.
 
-type
-  PendingBatch = object
-    cells: CellSeq[Cell]
-    watch: RawSeq[int64]
-      ## The captures the batch must outlive, packed as (slot shl 32) or tag.
-    slot: int
-      ## The parking collection's slot: its tag stays in `gActiveTags` until
-      ## release, so a capture that reaches a parked cell through a stale
-      ## snapshot sees it owned by an active collection and cannot claim it.
+type PendingBatch = object
+  cells: CellSeq[Cell]
+  watch: RawSeq[int64]
+    ## The captures the batch must outlive, packed as (slot shl 32) or tag.
+  slot: int
+    ## The parking collection's slot: its tag stays in `gActiveTags` until
+    ## release, so a capture that reaches a parked cell through a stale
+    ## snapshot sees it owned by an active collection and cannot claim it.
 
 var
-  roots: CellSeq[Cell]  # ORPHANED candidates only: spilled by exiting
-                        # threads, adopted by the next collection on any
-                        # thread. Guarded by gMergeLock.
+  roots: CellSeq[Cell]
+    # ORPHANED candidates only: spilled by exiting
+    # threads, adopted by the next collection on any
+    # thread. Guarded by gMergeLock.
   gLocalRoots {.threadvar.}: CellSeq[Cell]
     ## This thread's candidate roots. Only the owning thread touches it:
     ## draining this thread's stripe queue registers candidates here, and
@@ -683,7 +735,7 @@ var
     ## captured graph, so re-allocating and re-growing them per collection
     ## was a memcpy of the whole trace frontier every time.
   stripes: array[NumStripes, Stripe]
-  rootsThreshold: int = 128   # shared adaptive heuristic; races are benign
+  rootsThreshold: int = 128 # shared adaptive heuristic; races are benign
   defaultThreshold = when defined(nimFixedOrc): 10_000 else: 128
   gPreventThreadFromCollectProc: PreventThreadFromCollectProc = nil
 
@@ -715,16 +767,19 @@ proc GC_getPreventThreadFromCollectProc*(): PreventThreadFromCollectProc =
   result = gPreventThreadFromCollectProc
 
 proc mayRunCycleCollect(): bool {.inline.} =
-  if gPreventThreadFromCollectProc == nil: true
-  else: not gPreventThreadFromCollectProc()
+  if gPreventThreadFromCollectProc == nil:
+    true
+  else:
+    not gPreventThreadFromCollectProc()
 
 proc getStripeIdx(): int {.inline, ensures: (0 <= result and result < NumStripes).} =
   getThreadId() and (NumStripes - 1)
 
-proc nimIncRefCyclic(p: pointer; cyclic: bool) {.compilerRtl, inl.} =
+proc nimIncRefCyclic(p: pointer, cyclic: bool) {.compilerRtl, inl.} =
   let h = head(p)
   when optimizedOrc:
-    if cyclic: h.rc = h.rc or maybeCycle
+    if cyclic:
+      h.rc = h.rc or maybeCycle
   when useIncQueue:
     # LOCK-FREE producer: reserve, then publish with an atomic exchange
     # (see the Stripe declaration for why an RMW and not a release store)
@@ -742,18 +797,19 @@ proc nimIncRefCyclic(p: pointer; cyclic: bool) {.compilerRtl, inl.} =
 
 when defined(nimOrcStats):
   var
-    gStatRegFresh: int    # registrations of never-captured cells
-    gStatRegRepeat: int   # re-registrations of cells that already survived a capture
-    gStatRegCross: int    # registrations of cells claimed by a foreign ACTIVE collection
-    gStatRegSelf: int     # re-registrations by the collection that holds the cell (demotions)
-    gStatCapTotal: int    # cells claimed into captures (traced by the Tarjan DFS)
-    gStatCapRepeat: int   # ...that had already been captured (and survived) before
-    gStatCapPruned: int   # edges pruned via a current-epoch stamp
+    gStatRegFresh: int # registrations of never-captured cells
+    gStatRegRepeat: int # re-registrations of cells that already survived a capture
+    gStatRegCross: int # registrations of cells claimed by a foreign ACTIVE collection
+    gStatRegSelf: int
+      # re-registrations by the collection that holds the cell (demotions)
+    gStatCapTotal: int # cells claimed into captures (traced by the Tarjan DFS)
+    gStatCapRepeat: int # ...that had already been captured (and survived) before
+    gStatCapPruned: int # edges pruned via a current-epoch stamp
 
   template bumpStat(x: untyped) =
     discard atomicAddFetch(addr x, 1, ATOMIC_RELAXED)
 
-proc registerLocal(c: Cell; desc: PNimTypeV2) {.inline.} =
+proc registerLocal(c: Cell, desc: PNimTypeV2) {.inline.} =
   ## Register a candidate in THIS thread's buffer. The atomic test-and-set
   ## keeps the invariant that a cell sits in at most one candidate buffer:
   ## whoever wins the flag owns the registration. Buffered cells are forced
@@ -764,15 +820,19 @@ proc registerLocal(c: Cell; desc: PNimTypeV2) {.inline.} =
   if rcRegisterOrMarkLost(c):
     when defined(nimOrcStats):
       let st = atomicLoadN(addr c.rootIdx, ATOMIC_RELAXED)
-      if st == 0: bumpStat gStatRegFresh
-      elif gCtx.tag != 0 and (st shr 32) == gCtx.tag: bumpStat gStatRegSelf
-      elif isActiveTag(st shr 32): bumpStat gStatRegCross
-      else: bumpStat gStatRegRepeat
-    if gLocalRoots.d == nil: init(gLocalRoots)
+      if st == 0:
+        bumpStat gStatRegFresh
+      elif gCtx.tag != 0 and (st shr 32) == gCtx.tag:
+        bumpStat gStatRegSelf
+      elif isActiveTag(st shr 32):
+        bumpStat gStatRegCross
+      else:
+        bumpStat gStatRegRepeat
+    if gLocalRoots.d == nil:
+      init(gLocalRoots)
     add(gLocalRoots, c, desc)
 
-proc rememberGenSuspect(c: Cell; desc: PNimTypeV2;
-                        ctx: ptr CollCtx) {.inline.} =
+proc rememberGenSuspect(c: Cell, desc: PNimTypeV2, ctx: ptr CollCtx) {.inline.} =
   ## Note a stamped cell that lost a young→old edge without an RC death
   ## blow. This IS a candidate buffer — just one that is not scanned until
   ## the epoch advances — so it takes the same ownership token as
@@ -785,7 +845,8 @@ proc rememberGenSuspect(c: Cell; desc: PNimTypeV2;
   ## the mark is lost while the list entry survives — and the cell is then
   ## freed under a list that still points at it.
   if rcRegisterOrMarkLost(c):
-    if ctx.genSuspects.d == nil: init(ctx.genSuspects)
+    if ctx.genSuspects.d == nil:
+      init(ctx.genSuspects)
     add(ctx.genSuspects, c, desc)
 
 proc spillGenSuspects(ctx: ptr CollCtx) {.inline.} =
@@ -794,8 +855,10 @@ proc spillGenSuspects(ctx: ptr CollCtx) {.inline.} =
   ## buffers, so the one-buffer invariant holds — same handover as
   ## `adoptOrphans`. Going through `registerLocal` would be wrong here: it
   ## would lose the test-and-set it already owns and drop every entry.
-  if ctx.genSuspects.len == 0: return
-  if gLocalRoots.d == nil: init(gLocalRoots)
+  if ctx.genSuspects.len == 0:
+    return
+  if gLocalRoots.d == nil:
+    init(gLocalRoots)
   for i in 0 ..< ctx.genSuspects.len:
     add(gLocalRoots, ctx.genSuspects.d[i][0], ctx.genSuspects.d[i][1])
   ctx.genSuspects.len = 0
@@ -804,7 +867,8 @@ proc flushGenSuspects(ctx: ptr CollCtx) {.inline.} =
   ## Promote deferred young→old dec targets into the root set after an
   ## epoch advance (major collection). No-op while the epoch is stable.
   let e = atomicLoadN(addr gEpoch, ATOMIC_RELAXED)
-  if ctx.genFlushReady and e == ctx.seenEpoch: return
+  if ctx.genFlushReady and e == ctx.seenEpoch:
+    return
   ctx.genFlushReady = true
   ctx.seenEpoch = e
   spillGenSuspects(ctx)
@@ -833,16 +897,16 @@ proc drainStripe(i: int) {.requires: (0 <= i and i < NumStripes).} =
           while c == nil:
             c = atomicLoadN(addr stripes[i].toInc[j], ATOMIC_ACQUIRE)
           trialInc(c)
-          atomicStoreN(addr stripes[i].toInc[j], cast[Cell](nil),
-                       ATOMIC_RELAXED)
+          atomicStoreN(addr stripes[i].toInc[j], cast[Cell](nil), ATOMIC_RELAXED)
         consumedInc = n
         if reserved >= QueueSize:
           discard atomicExchangeN(addr stripes[i].toIncLen, 0, ATOMIC_ACQ_REL)
           break
         else:
           var cur = reserved
-          if atomicCompareExchangeN(addr stripes[i].toIncLen, addr cur, 0,
-                                     false, ATOMIC_ACQ_REL, ATOMIC_RELAXED):
+          if atomicCompareExchangeN(
+            addr stripes[i].toIncLen, addr cur, 0, false, ATOMIC_ACQ_REL, ATOMIC_RELAXED
+          ):
             break
     var consumed = 0
     while true:
@@ -859,31 +923,32 @@ proc drainStripe(i: int) {.requires: (0 <= i and i < NumStripes).} =
         # under the registration
         registerLocal(c, desc)
         trialDec(c)
-        atomicStoreN(addr stripes[i].toDec[j][1], PNimTypeV2(nil),
-                     ATOMIC_RELAXED)
+        atomicStoreN(addr stripes[i].toDec[j][1], PNimTypeV2(nil), ATOMIC_RELAXED)
       consumed = n
       if reserved >= QueueSize:
         discard atomicExchangeN(addr stripes[i].toDecLen, 0, ATOMIC_ACQ_REL)
         break
       else:
         var cur = reserved
-        if atomicCompareExchangeN(addr stripes[i].toDecLen, addr cur, 0, false,
-                                   ATOMIC_ACQ_REL, ATOMIC_RELAXED):
+        if atomicCompareExchangeN(
+          addr stripes[i].toDecLen, addr cur, 0, false, ATOMIC_ACQ_REL, ATOMIC_RELAXED
+        ):
           break
         # new reservations arrived during processing: consume them too
 
 proc drainAllStripes() =
   ## Full-collect path: apply every pending RC operation; every resulting
   ## candidate is adopted by the calling thread.
-  for i in 0..<NumStripes:
+  for i in 0 ..< NumStripes:
     drainStripe(i)
 
 proc adoptOrphans() =
   ## Adopt candidates spilled by exited threads. The cells stay flagged;
   ## they merely change buffers, so the one-buffer invariant holds.
-  if roots.len > 0:               # racy peek; exact under the lock
+  if roots.len > 0: # racy peek; exact under the lock
     acquire gMergeLock
-    if gLocalRoots.d == nil: init(gLocalRoots)
+    if gLocalRoots.d == nil:
+      init(gLocalRoots)
     for i in 0 ..< roots.len:
       add(gLocalRoots, roots.d[i][0], roots.d[i][1])
     roots.len = 0
@@ -892,21 +957,46 @@ proc adoptOrphans() =
 proc collectCycles()
 
 when logOrc or orcLeakDetector:
-  proc writeCell(msg: cstring; s: Cell; desc: PNimTypeV2) =
+  proc writeCell(msg: cstring, s: Cell, desc: PNimTypeV2) =
     when orcLeakDetector:
-      cfprintf(cstderr, "%s %s file: %s:%ld; color: %ld; thread: %ld\n",
-        msg, if desc != nil: desc.name else: cstring"(nil)", s.filename, s.line, s.color, getThreadId())
+      cfprintf(
+        cstderr,
+        "%s %s file: %s:%ld; color: %ld; thread: %ld\n",
+        msg,
+        if desc != nil:
+          desc.name
+        else:
+          cstring"(nil)",
+        s.filename,
+        s.line,
+        s.color,
+        getThreadId(),
+      )
     else:
       # Guard nil desc/desc.name. Use cell pointer as id to avoid uninitialized s.refId (roots may have refId unset)
-      let name = if desc != nil and desc.name != nil: desc.name else: cstring"(null)"
-      cfprintf(cstderr, "%s %s %p isroot: %s; RC: %ld; color: %ld; thread: %ld\n",
-        msg, name, s, (if (s.rc and inRootsFlag) != 0: "yes" else: "no"), s.rc shr rcShift, s.color, getThreadId())
+      let name =
+        if desc != nil and desc.name != nil:
+          desc.name
+        else:
+          cstring"(null)"
+      cfprintf(
+        cstderr,
+        "%s %s %p isroot: %s; RC: %ld; color: %ld; thread: %ld\n",
+        msg,
+        name,
+        s,
+        (if (s.rc and inRootsFlag) != 0: "yes" else: "no"),
+        s.rc shr rcShift,
+        s.color,
+        getThreadId(),
+      )
 
-proc free(s: Cell; desc: PNimTypeV2) {.inline.} =
+proc free(s: Cell, desc: PNimTypeV2) {.inline.} =
   when traceCollector:
     cprintf("[From ] %p rc %ld color %ld\n", s, loadRc(s) shr rcShift, s.color)
   if (loadRc(s) and inRootsFlag) == 0:
-    when logOrc: writeCell("free", s, desc)
+    when logOrc:
+      writeCell("free", s, desc)
     when defined(nimony):
       desc(s, nil)
     else:
@@ -932,7 +1022,7 @@ proc graceSatisfied(b: ptr PendingBatch): bool =
     {.assume: 0 <= s and s < MaxPar.} # packed from a slot in play
     let tg = loWord(w)
     if atomicLoadN(addr gActiveTags[s], ATOMIC_ACQUIRE) == tg and
-       atomicLoadN(addr gSlotPhase[s], ATOMIC_ACQUIRE) == 1:
+        atomicLoadN(addr gSlotPhase[s], ATOMIC_ACQUIRE) == 1:
       return false
 
 proc buildPendingWatch(): bool =
@@ -945,7 +1035,8 @@ proc buildPendingWatch(): bool =
   ## free entry.
   {.assume: 0 <= gPendingLen and gPendingLen < YrcMaxPending.}
   let b = addr gPending[gPendingLen]
-  if b.watch.d == nil: init b.watch
+  if b.watch.d == nil:
+    init b.watch
   b.watch.len = 0
   for s in 0 ..< slotsInPlay():
     if s != gCtx.slot:
@@ -994,9 +1085,11 @@ proc releasePending(all = false) =
     {.assume: gPendingLen <= YrcMaxPending.}
     let b = addr gPending[i]
     if graceSatisfied(b) or (i == 0 and (all or gPendingLen == YrcMaxPending)):
-      if not graceSatisfied(b): parkUntil(graceSatisfied(b))
+      if not graceSatisfied(b):
+        parkUntil(graceSatisfied(b))
       freeBatch(b)
-      {.assume: i < gPendingLen and gPendingLen <= YrcMaxPending.} # freeBatch leaves gPending alone
+      {.assume: i < gPendingLen and gPendingLen <= YrcMaxPending.}
+        # freeBatch leaves gPending alone
       # keep the entries in park order; rotate the emptied buffers to the end
       let last = gPendingLen - 1 # a store to `gPending` is a store to a global
       let done = gPending[i]
@@ -1007,8 +1100,9 @@ proc releasePending(all = false) =
     else:
       inc i
 
-proc nimTraceRef(q: pointer; desc: PNimTypeV2; env: pointer) {.compilerRtl, inl.} =
-  when defined(nimony): {.enableTrace.} # tells nimony to lift `=trace` hooks
+proc nimTraceRef(q: pointer, desc: PNimTypeV2, env: pointer) {.compilerRtl, inl.} =
+  when defined(nimony):
+    {.enableTrace.} # tells nimony to lift `=trace` hooks
   let p = cast[ptr pointer](q)
   # read the slot exactly once: mutators may exchange it concurrently.
   # Aligned pointer loads do not tear on supported targets.
@@ -1017,7 +1111,7 @@ proc nimTraceRef(q: pointer; desc: PNimTypeV2; env: pointer) {.compilerRtl, inl.
     var j = cast[ptr GcEnv](env)
     j.traceStack.add(TraceEntry(slot: p, val: v), desc)
 
-proc nimTraceRefDyn(q: pointer; env: pointer) {.compilerRtl, inl.} =
+proc nimTraceRefDyn(q: pointer, env: pointer) {.compilerRtl, inl.} =
   let p = cast[ptr pointer](q)
   let v = p[]
   if v != nil:
@@ -1066,15 +1160,24 @@ proc growCaptureArrays(cap: ptr CaptureBufs) {.noinline.} =
   ## Marked `noinline` to keep the cold resize path out of `claimCell`.
   resize(cap.recs, cap.recs.len +% 1)
   let n = cap.recs.cap
-  if cap.sccIdx.cap < n: resize(cap.sccIdx, n)
-  if cap.ages.cap < n: resize(cap.ages, n)
-  if cap.tstack.cap < n: resize(cap.tstack, n)
+  if cap.sccIdx.cap < n:
+    resize(cap.sccIdx, n)
+  if cap.ages.cap < n:
+    resize(cap.ages, n)
+  if cap.tstack.cap < n:
+    resize(cap.tstack, n)
 
 # rc is captured without the flag bits: the collector itself toggles
 # inRootsFlag between capture and commit, which must not look like a
 # mutation to the commit-time rc validation.
-proc claimCell(c: Cell; desc: PNimTypeV2; cap: ptr CaptureBufs;
-               ctx: ptr CollCtx; pruneLive: bool; old0: int64): int32 =
+proc claimCell(
+    c: Cell,
+    desc: PNimTypeV2,
+    cap: ptr CaptureBufs,
+    ctx: ptr CollCtx,
+    pruneLive: bool,
+    old0: int64,
+): int32 =
   ## Dense index if this collection owns `c` (claiming and registering it
   ## if it was unclaimed), -1 if another ACTIVE collection owns it, or
   ## -2 if `pruneLive` and the cell was proven live in the current epoch
@@ -1097,13 +1200,24 @@ proc claimCell(c: Cell; desc: PNimTypeV2; cap: ptr CaptureBufs;
     c.rootIdx = (ctx.tag shl 32) or int64(idx)
     when defined(nimOrcStats):
       bumpStat gStatCapTotal
-      if old != 0: bumpStat gStatCapRepeat
-    if idx >= cap.recs.cap: growCaptureArrays(cap)
-    cap.recs.addUnchecked CaptureRec(cell: c, desc: desc,
-                             rcWord: loadRc(c) and not rcMask,
-                             lowlink: int32(idx), selfRefs: 0'i32)
+      if old != 0:
+        bumpStat gStatCapRepeat
+    if idx >= cap.recs.cap:
+      growCaptureArrays(cap)
+    cap.recs.addUnchecked CaptureRec(
+      cell: c,
+      desc: desc,
+      rcWord: loadRc(c) and not rcMask,
+      lowlink: int32(idx),
+      selfRefs: 0'i32,
+    )
     cap.sccIdx.addUnchecked -1'i32
-    cap.ages.addUnchecked int32(if isEpochStamp(old): min(stampAge(old), 1000) else: 0)
+    cap.ages.addUnchecked int32(
+      if isEpochStamp(old):
+        min(stampAge(old), 1000)
+      else:
+        0
+    )
     cap.tstack.addUnchecked int32(idx)
     return int32(idx)
   var old = old0
@@ -1119,23 +1233,39 @@ proc claimCell(c: Cell; desc: PNimTypeV2; cap: ptr CaptureBufs;
     if not isEpochStamp(old) and isActiveTag(old shr 32):
       return -1
     let idx = cap.recs.len
-    if atomicCompareExchangeN(addr c.rootIdx, addr old,
-                               (ctx.tag shl 32) or int64(idx), false,
-                               ATOMIC_ACQ_REL, ATOMIC_RELAXED):
+    if atomicCompareExchangeN(
+      addr c.rootIdx,
+      addr old,
+      (ctx.tag shl 32) or int64(idx),
+      false,
+      ATOMIC_ACQ_REL,
+      ATOMIC_RELAXED,
+    ):
       when defined(nimOrcStats):
         bumpStat gStatCapTotal
-        if old != 0: bumpStat gStatCapRepeat
-      if idx >= cap.recs.cap: growCaptureArrays(cap)
-      cap.recs.addUnchecked CaptureRec(cell: c, desc: desc,
-                               rcWord: loadRc(c) and not rcMask,
-                               lowlink: int32(idx), selfRefs: 0'i32)
+        if old != 0:
+          bumpStat gStatCapRepeat
+      if idx >= cap.recs.cap:
+        growCaptureArrays(cap)
+      cap.recs.addUnchecked CaptureRec(
+        cell: c,
+        desc: desc,
+        rcWord: loadRc(c) and not rcMask,
+        lowlink: int32(idx),
+        selfRefs: 0'i32,
+      )
       cap.sccIdx.addUnchecked -1'i32
-      cap.ages.addUnchecked int32(if isEpochStamp(old): min(stampAge(old), 1000) else: 0)
+      cap.ages.addUnchecked int32(
+        if isEpochStamp(old):
+          min(stampAge(old), 1000)
+        else:
+          0
+      )
       cap.tstack.addUnchecked int32(idx)
       return int32(idx)
     # a failed CAS leaves the fresh claim word in `old`; loop with it
 
-proc capture(s: Cell; desc: PNimTypeV2; j: var GcEnv; cap: ptr CaptureBufs) =
+proc capture(s: Cell, desc: PNimTypeV2, j: var GcEnv, cap: ptr CaptureBufs) =
   ## Iterative Tarjan SCC over everything reachable from `s`. A frame's
   ## pending out-edges are the traceStack entries above frame.base; a child
   ## pushes and drains its own segment above ours, so when the child's frame
@@ -1155,12 +1285,13 @@ proc capture(s: Cell; desc: PNimTypeV2; j: var GcEnv; cap: ptr CaptureBufs) =
   # ownership tests below read the context through this pointer
   let ctx = addr gCtx
   let rootWord = atomicLoadN(addr s.rootIdx, ATOMIC_ACQUIRE)
-  if (rootWord shr 32) == ctx.tag: return
+  if (rootWord shr 32) == ctx.tag:
+    return
   orcAssert(j.traceStack.len == 0, "capture: trace stack not empty")
   # roots never prune: a dec-witnessed suspicion overrides any epoch stamp
   let root = claimCell(s, desc, cap, ctx, pruneLive = false, old0 = rootWord)
   if root < 0:
-    return   # another active collection owns this candidate; it handles it
+    return # another active collection owns this candidate; it handles it
   trace(s, desc, j)
   # The innermost frame is kept in `u`/`base` instead of being re-read from
   # `cap.frames` on every iteration: the loop body runs once per captured
@@ -1207,8 +1338,7 @@ proc capture(s: Cell; desc: PNimTypeV2; j: var GcEnv; cap: ptr CaptureBufs) =
           # ours, and once our capture ends the grace period no longer
           # protects a bare pointer to it from its owner's next collection.
           let src = cap.recs.d[u].cell
-          if cap.crossPend.len == 0 or
-              cap.crossPend.d[cap.crossPend.len -% 1][0] != src:
+          if cap.crossPend.len == 0 or cap.crossPend.d[cap.crossPend.len -% 1][0] != src:
             cap.crossPend.add(src, cap.recs.d[u].desc)
         elif v == -2:
           # target proven live this epoch: opaque live external, no descent.
@@ -1217,8 +1347,7 @@ proc capture(s: Cell; desc: PNimTypeV2; j: var GcEnv; cap: ptr CaptureBufs) =
           # one cell's out-edges are consumed consecutively, so suppressing a
           # repeat of the previous entry removes nearly every duplicate a
           # multi-pruned cell would otherwise contribute.
-          if cap.prunedSrc.len == 0 or
-              cap.prunedSrc.d[cap.prunedSrc.len -% 1] != u:
+          if cap.prunedSrc.len == 0 or cap.prunedSrc.d[cap.prunedSrc.len -% 1] != u:
             cap.prunedSrc.add u
           # If the stamped target itself looks RC-dead, keep it examinable
           # (roots bypass stamps). Do NOT register live stamped targets:
@@ -1259,21 +1388,25 @@ proc capture(s: Cell; desc: PNimTypeV2; j: var GcEnv; cap: ptr CaptureBufs) =
           cap.sccMembers.add m
           # `- selfRefs`: a self edge counts in both `sumRefs` and `internal`
           # and was folded out of the edge array in the loop above
-          sum = sum +% (cap.recs.d[m].rcWord shr rcShift) +% 1 -%
-                cap.recs.d[m].selfRefs
-          if m == u: break
+          sum = sum +% (cap.recs.d[m].rcWord shr rcShift) +% 1 -% cap.recs.d[m].selfRefs
+          if m == u:
+            break
         # classify this SCC's out-edges now that every target's SCC is final
         let crossOff = int32(cap.crossTgt.len)
         var internal = 0
         for i in ebase ..< int32(cap.edges.len):
           let sv = cap.sccIdx.d[cap.edges.d[i]]
-          if sv == sid: inc internal
-          else: cap.crossTgt.add sv
+          if sv == sid:
+            inc internal
+          else:
+            cap.crossTgt.add sv
         cap.edges.len = ebase
-        cap.sccs.add SccRec(sumRefs: sum, internal: internal,
-                            memStart: memStart, crossOff: crossOff)
+        cap.sccs.add SccRec(
+          sumRefs: sum, internal: internal, memStart: memStart, crossOff: crossOff
+        )
         inc j.nScc
-      if cap.frames.len == 0: break
+      if cap.frames.len == 0:
+        break
       let pi = cap.frames.len -% 1
       cap.frames.len = pi
       let pu = cap.frames.d[pi].u
@@ -1285,14 +1418,15 @@ proc capture(s: Cell; desc: PNimTypeV2; j: var GcEnv; cap: ptr CaptureBufs) =
 
 # ---------------- phase 2: deadness, side arrays only ----------------
 
-proc computeDeadness(j: var GcEnv; cap: ptr CaptureBufs) =
+proc computeDeadness(j: var GcEnv, cap: ptr CaptureBufs) =
   let nScc = j.nScc
   # append the sentinel record ([nScc]) that closes the last SCC's member and
   # cross-edge slices; capture left deadIn/flags zero-initialized and filled
   # sumRefs/internal/memStart/crossOff in already, so the condensation is
   # complete the moment the DFS ends.
-  cap.sccs.add SccRec(memStart: int32(cap.sccMembers.len),
-                      crossOff: int32(cap.crossTgt.len))
+  cap.sccs.add SccRec(
+    memStart: int32(cap.sccMembers.len), crossOff: int32(cap.crossTgt.len)
+  )
   # pruned out-edges taint the source SCC: pruning cannot cause a false
   # "dead" (an untraced target only ever ADDS unexplained external refs),
   # but a "live" verdict may lean on a stamp that went stale within the
@@ -1317,23 +1451,31 @@ proc computeDeadness(j: var GcEnv; cap: ptr CaptureBufs) =
   for s in countdown(nScc - 1, 0):
     let ext = cap.sccs.d[s].sumRefs -% cap.sccs.d[s].internal -% cap.sccs.d[s].deadIn
     when logOrc:
-      cfprintf(cstderr, "[scc %ld] members %ld sumRefs %ld internal %ld deadIn %ld ext %ld forced %ld\n",
-        s, cap.sccs.d[s+1].memStart - cap.sccs.d[s].memStart, cap.sccs.d[s].sumRefs,
-        cap.sccs.d[s].internal, cap.sccs.d[s].deadIn, ext, int(cap.sccs.d[s].flags))
+      cfprintf(
+        cstderr,
+        "[scc %ld] members %ld sumRefs %ld internal %ld deadIn %ld ext %ld forced %ld\n",
+        s,
+        cap.sccs.d[s + 1].memStart - cap.sccs.d[s].memStart,
+        cap.sccs.d[s].sumRefs,
+        cap.sccs.d[s].internal,
+        cap.sccs.d[s].deadIn,
+        ext,
+        int(cap.sccs.d[s].flags),
+      )
     if (cap.sccs.d[s].flags and flagForcedLive) == 0 and ext == 0:
       cap.sccs.d[s].flags = cap.sccs.d[s].flags or flagDead
       inc j.nDeadScc
-      for k in cap.sccs.d[s].crossOff ..< cap.sccs.d[s+1].crossOff:
+      for k in cap.sccs.d[s].crossOff ..< cap.sccs.d[s + 1].crossOff:
         inc cap.sccs.d[cap.crossTgt.d[k]].deadIn
     else:
       # a live SCC keeps everything it points to alive
-      for k in cap.sccs.d[s].crossOff ..< cap.sccs.d[s+1].crossOff:
+      for k in cap.sccs.d[s].crossOff ..< cap.sccs.d[s + 1].crossOff:
         let t = cap.crossTgt.d[k]
         cap.sccs.d[t].flags = cap.sccs.d[t].flags or flagForcedLive
 
 # ---------------- phase 3: validate & commit ----------------
 
-proc markDirtyFromQueues(j: var GcEnv; cap: ptr CaptureBufs) =
+proc markDirtyFromQueues(j: var GcEnv, cap: ptr CaptureBufs) =
   ## The SATB half of the design: any cell with an inc or dec enqueued since
   ## the last drain had its reference set changed during capture. Peek
   ## (don't drain!) the stripe queues and taint the affected SCCs; the
@@ -1344,7 +1486,8 @@ proc markDirtyFromQueues(j: var GcEnv; cap: ptr CaptureBufs) =
     if isStamped(c, ctx):
       let s = cap.sccIdx.d[denseIdx(c)]
       cap.sccs.d[s].flags = cap.sccs.d[s].flags or flagDirty
-  for i in 0..<NumStripes:
+
+  for i in 0 ..< NumStripes:
     when useIncQueue:
       # lock-free peek. This one is LOAD-BEARING (an inc entry means the
       # rc word under-counts a live reference), which is why the producer
@@ -1352,23 +1495,22 @@ proc markDirtyFromQueues(j: var GcEnv; cap: ptr CaptureBufs) =
       # visible here. A nil slot is a barrier mid-publication — at most one
       # per thread, and the chain of custody for how that thread OBTAINED
       # the reference is older, completed and therefore observable.
-      let incLen = min(atomicLoadN(addr stripes[i].toIncLen, ATOMIC_ACQUIRE),
-                       QueueSize)
-      for k in 0..<incLen:
+      let incLen = min(atomicLoadN(addr stripes[i].toIncLen, ATOMIC_ACQUIRE), QueueSize)
+      for k in 0 ..< incLen:
         let c = atomicLoadN(addr stripes[i].toInc[k], ATOMIC_ACQUIRE)
-        if c != nil: taint c
+        if c != nil:
+          taint c
     # lock-free peek: skip slots whose publish has not landed yet. Sound:
     # a pending deferred dec leaves the target's rc counting a ref whose
     # edge the capture no longer traverses — an unexplained +1 that forces
     # the target live no matter what (deletions only make the captured
     # graph look MORE alive). The taint here is belt and braces.
-    let decLen = min(atomicLoadN(addr stripes[i].toDecLen, ATOMIC_ACQUIRE),
-                     QueueSize)
-    for k in 0..<decLen:
+    let decLen = min(atomicLoadN(addr stripes[i].toDecLen, ATOMIC_ACQUIRE), QueueSize)
+    for k in 0 ..< decLen:
       if atomicLoadN(addr stripes[i].toDec[k][1], ATOMIC_ACQUIRE) != nil:
         taint stripes[i].toDec[k][0]
 
-proc demoteTouchedDead(j: var GcEnv; cap: ptr CaptureBufs) =
+proc demoteTouchedDead(j: var GcEnv, cap: ptr CaptureBufs) =
   ## One descending demotion pass. Descending ids = the deadness scan's
   ## order (sources before sinks): a demotion must propagate to the SCC's
   ## dead cross targets, whose deadIn had explained the edges away only
@@ -1380,21 +1522,20 @@ proc demoteTouchedDead(j: var GcEnv; cap: ptr CaptureBufs) =
     if (cap.sccs.d[s].flags and flagDead) != 0:
       var ok = (cap.sccs.d[s].flags and flagDirty) == 0
       if ok:
-        for mi in cap.sccs.d[s].memStart ..< cap.sccs.d[s+1].memStart:
+        for mi in cap.sccs.d[s].memStart ..< cap.sccs.d[s + 1].memStart:
           let m = cap.sccMembers.d[mi]
           let w = loadRc(cap.recs.d[m].cell)
           # A registration since computeDeadness is a change as well: the
           # drain that made it consumed its queue entry, so the peek cannot
           # see it, and the matching incRef may have restored the rc word
           # (incRef + store, store nil + drained dec = same rc, ABA).
-          if (w and not rcMask) != cap.recs.d[m].rcWord or
-              (w and inRootsFlag) != 0:
+          if (w and not rcMask) != cap.recs.d[m].rcWord or (w and inRootsFlag) != 0:
             ok = false
             break
       if not ok:
         cap.sccs.d[s].flags = cap.sccs.d[s].flags and not flagDead
         inc j.nAborted
-        for k in cap.sccs.d[s].crossOff ..< cap.sccs.d[s+1].crossOff:
+        for k in cap.sccs.d[s].crossOff ..< cap.sccs.d[s + 1].crossOff:
           let t = cap.crossTgt.d[k]
           if (cap.sccs.d[t].flags and flagDead) != 0:
             cap.sccs.d[t].flags = cap.sccs.d[t].flags or flagDirty
@@ -1427,7 +1568,7 @@ proc demoteTouchedDead(j: var GcEnv; cap: ptr CaptureBufs) =
       let m = cap.sccMembers.d[cap.sccs.d[s].memStart]
       rememberGenSuspect(cap.recs.d[m].cell, cap.recs.d[m].desc, addr gCtx)
 
-proc validateDead(j: var GcEnv; cap: ptr CaptureBufs) =
+proc validateDead(j: var GcEnv, cap: ptr CaptureBufs) =
   ## Demote every dead SCC that a mutator touched during capture: dirty via
   ## the queues, or a direct incRef visible as a changed rc word. Demoted
   ## SCCs become ordinary survivors (so committed neighbors decrement into
@@ -1453,7 +1594,7 @@ proc validateDead(j: var GcEnv; cap: ptr CaptureBufs) =
   markDirtyFromQueues(j, cap)
   demoteTouchedDead(j, cap)
 
-proc commitDead(j: var GcEnv; cap: ptr CaptureBufs) =
+proc commitDead(j: var GcEnv, cap: ptr CaptureBufs) =
   validateDead(j, cap)
   let ctx = addr gCtx
   # pruned (epoch-stamped) targets: roots bypass stamps, so a later
@@ -1463,13 +1604,15 @@ proc commitDead(j: var GcEnv; cap: ptr CaptureBufs) =
   # they only change buffers here — `registerLocal` would lose the
   # test-and-set it already holds and drop every one of them.
   if cap.prunedTgt.len > 0:
-    if gLocalRoots.d == nil: init(gLocalRoots)
+    if gLocalRoots.d == nil:
+      init(gLocalRoots)
     for i in 0 ..< cap.prunedTgt.len:
       add(gLocalRoots, cap.prunedTgt.d[i][0], cap.prunedTgt.d[i][1])
   template deadCell(w: int64): bool =
     ## `w` is the target's claim word, read once by the caller
     (w shr 32) == ctx.tag and
       (cap.sccs.d[cap.sccIdx.d[int32(loWord(w))]].flags and flagDead) != 0
+
   # cells of ours with an edge into another active collection: a garbage
   # cycle split across the two partitions survives both of them, so the
   # surviving sources are re-examined later. Dead sources need nothing:
@@ -1493,22 +1636,27 @@ proc commitDead(j: var GcEnv; cap: ptr CaptureBufs) =
   # The batch's destructors therefore run one collection later than they
   # used to; nothing else observes the delay, since the cells are
   # unreachable, their slots are nil and their references already dropped.
-  template parkBatch(): bool = (if cap.recs.len == 0: false else: buildPendingWatch())
-  template holdOrFree(c: Cell; d: PNimTypeV2; deferred: bool) =
+  template parkBatch(): bool =
+    (if cap.recs.len == 0: false else: buildPendingWatch())
+
+  template holdOrFree(c: Cell, d: PNimTypeV2, deferred: bool) =
     if deferred:
-      {.assume: 0 <= gPendingLen and gPendingLen < YrcMaxPending.} # buildPendingWatch's entry
+      {.assume: 0 <= gPendingLen and gPendingLen < YrcMaxPending.}
+        # buildPendingWatch's entry
       gPending[gPendingLen].cells.add(c, d)
     else:
       when orcLeakDetector:
         writeCell("CYCLIC OBJECT FREED", c, d)
       free(c, d)
+
   # A dead cell's reference to another active collection's cell must still
   # be decremented (the target survives this round), so the all-dead fast
   # path additionally requires that no cross-collection edge was seen.
   # pruned edges also disable the fused path: its nil-without-dec would
   # leak rc on the stamped targets (those still need trialDec)
-  let allDead = j.nDeadScc == j.nScc and j.nAborted == 0 and
-                cap.crossPend.len == 0 and cap.prunedSrc.len == 0
+  let allDead =
+    j.nDeadScc == j.nScc and j.nAborted == 0 and cap.crossPend.len == 0 and
+    cap.prunedSrc.len == 0
   if allDead:
     # Everything captured dies and no slot can point outside the dead set:
     # nil from the capture-time slot log (no re-trace) and free. Freeing
@@ -1517,7 +1665,8 @@ proc commitDead(j: var GcEnv; cap: ptr CaptureBufs) =
     # dead set, foreign captures never traverse our tagged cells, and a
     # parked batch is not touched until its watch list is clear).
     let deferred = parkBatch()
-    {.assume: 0 <= gPendingLen and gPendingLen < YrcMaxPending.} # buildPendingWatch's entry
+    {.assume: 0 <= gPendingLen and gPendingLen < YrcMaxPending.}
+      # buildPendingWatch's entry
     if deferred and gPending[gPendingLen].cells.d == nil:
       init gPending[gPendingLen].cells
     for i in 0 ..< cap.slots.len:
@@ -1525,14 +1674,16 @@ proc commitDead(j: var GcEnv; cap: ptr CaptureBufs) =
     for m in 0 ..< cap.recs.len:
       holdOrFree(cap.recs.d[m].cell, cap.recs.d[m].desc, deferred)
     j.freed = cap.recs.len
-    if deferred: parkPending()
+    if deferred:
+      parkPending()
   else:
-    if gFreeBuf.d == nil: init gFreeBuf
+    if gFreeBuf.d == nil:
+      init gFreeBuf
     gFreeBuf.len = 0
     j.toFree = gFreeBuf
     for s in 0 ..< j.nScc:
       if (cap.sccs.d[s].flags and flagDead) != 0:
-        for mi in cap.sccs.d[s].memStart ..< cap.sccs.d[s+1].memStart:
+        for mi in cap.sccs.d[s].memStart ..< cap.sccs.d[s + 1].memStart:
           let m = cap.sccMembers.d[mi]
           let cell = cap.recs.d[m].cell
           let desc = cap.recs.d[m].desc
@@ -1588,20 +1739,23 @@ proc commitDead(j: var GcEnv; cap: ptr CaptureBufs) =
     for s in 0 ..< j.nScc:
       if (cap.sccs.d[s].flags and (flagDead or flagDirty or flagPruned)) == 0:
         let memStart = cap.sccs.d[s].memStart
-        let memEnd = cap.sccs.d[s+1].memStart
+        let memEnd = cap.sccs.d[s + 1].memStart
         var age = high(int32)
         for mi in memStart ..< memEnd:
           let a = cap.ages.d[cap.sccMembers.d[mi]]
-          if a < age: age = a
+          if a < age:
+            age = a
         let stamp = ctx.epochStamp or int64(age +% 1)
         for mi in memStart ..< memEnd:
-          atomicStoreN(addr cap.recs.d[cap.sccMembers.d[mi]].cell.rootIdx,
-                       stamp, ATOMIC_RELAXED)
+          atomicStoreN(
+            addr cap.recs.d[cap.sccMembers.d[mi]].cell.rootIdx, stamp, ATOMIC_RELAXED
+          )
     j.freed = j.toFree.len
     if j.toFree.len > 0 and buildPendingWatch():
       # park the whole batch by swapping buffers: the collection keeps the
       # (now empty) buffer the previous batch used, so neither side allocates
-      {.assume: 0 <= gPendingLen and gPendingLen < YrcMaxPending.} # buildPendingWatch's entry
+      {.assume: 0 <= gPendingLen and gPendingLen < YrcMaxPending.}
+        # buildPendingWatch's entry
       let spare = gPending[gPendingLen].cells
       gPending[gPendingLen].cells = j.toFree
       j.toFree = spare
@@ -1615,8 +1769,9 @@ proc commitDead(j: var GcEnv; cap: ptr CaptureBufs) =
       j.toFree.len = 0
     gFreeBuf = j.toFree
 
-proc startCollection(minRoots, keepBelow: int; slice: var CellSeq[Cell];
-                     wait: bool; drainAll = false): bool =
+proc startCollection(
+    minRoots, keepBelow: int, slice: var CellSeq[Cell], wait: bool, drainAll = false
+): bool =
   ## Drain pending RC operations (own stripe; all stripes for a full
   ## collect) and try to become a collector over THIS THREAD's candidates:
   ## claim a tag slot — the only step still under gMergeLock — and steal
@@ -1626,11 +1781,13 @@ proc startCollection(minRoots, keepBelow: int; slice: var CellSeq[Cell];
   ## slot frees and giving up. Either way the drain happened,
   ## so the caller's overflowing queue has room again.
   result = false
-  releasePending()   # last collection's batch: its watch list is long clear
-  if drainAll: drainAllStripes()
-  else: drainStripe(getStripeIdx())
+  releasePending() # last collection's batch: its watch list is long clear
+  if drainAll:
+    drainAllStripes()
+  else:
+    drainStripe(getStripeIdx())
   adoptOrphans()
-  flushGenSuspects(addr gCtx)  # epoch advanced ⇒ suspects become roots
+  flushGenSuspects(addr gCtx) # epoch advanced ⇒ suspects become roots
   while gLocalRoots.len >= minRoots and gLocalRoots.len > keepBelow and
       mayRunCycleCollect():
     acquire gMergeLock
@@ -1649,18 +1806,22 @@ proc startCollection(minRoots, keepBelow: int; slice: var CellSeq[Cell];
       atomicStoreN(addr gParSlots, inPlay +% 1, ATOMIC_SEQ_CST)
     if slot < 0:
       release gMergeLock
-      if not wait: break
+      if not wait:
+        break
       # the table itself is full (more than MaxPar threads collecting at
       # once): park until one finishes (finishCollection broadcasts)
       # instead of burning a core
       parkUntil(anySlotFree())
-      drainStripe(getStripeIdx())   # the world moved while we waited
+      drainStripe(getStripeIdx()) # the world moved while we waited
       adoptOrphans()
     else:
-      {.assume: slot < ParSlots and gParSlots <= ParSlots.} # a free slot in play, or the new one
+      {.assume: slot < ParSlots and gParSlots <= ParSlots.}
+        # a free slot in play, or the new one
       let parSlots = gParSlots # the stores to the globals below leave it alone
-      gTagCounter = (gTagCounter +% 1) and int64(epochBase - 1)  # tags below the stamp namespace
-      if gTagCounter == 0: gTagCounter = 1
+      gTagCounter = (gTagCounter +% 1) and int64(epochBase - 1)
+        # tags below the stamp namespace
+      if gTagCounter == 0:
+        gTagCounter = 1
       gCtx.tag = gTagCounter
       gCtx.slot = slot
       gCtx.epochStamp = epochStamp(atomicLoadN(addr gEpoch, ATOMIC_RELAXED))
@@ -1676,7 +1837,7 @@ proc startCollection(minRoots, keepBelow: int; slice: var CellSeq[Cell];
       release gMergeLock
       # our buffer, our slice: no lock needed
       if keepBelow == 0:
-        slice = gLocalRoots     # steal the whole buffer
+        slice = gLocalRoots # steal the whole buffer
         if gSpareRoots.d != nil:
           gLocalRoots = gSpareRoots
           gLocalRoots.len = 0
@@ -1719,7 +1880,7 @@ proc finishCollection() =
   gCtx.tag = 0
   gCtx.amSolo = false
   gCtx.parked = false
-  collectorEvent()   # wake backpressure and grace waiters
+  collectorEvent() # wake backpressure and grace waiters
 
 proc releaseSliceFlags(slice: var CellSeq[Cell]) =
   ## From steal to here the slice owns its cells' `inRootsFlag`, so every
@@ -1735,13 +1896,15 @@ proc releaseSliceFlags(slice: var CellSeq[Cell]) =
     let c = slice.d[i][0]
     if (atomicLoadN(addr c.rootIdx, ATOMIC_ACQUIRE) shr 32) != tag:
       rcClearFlag(c, regLostFlag or inSliceFlag)
-      if gLocalRoots.d == nil: init(gLocalRoots)
+      if gLocalRoots.d == nil:
+        init(gLocalRoots)
       add(gLocalRoots, c, slice.d[i][1])
     elif rcReleaseSliceFlag(c):
-      if gLocalRoots.d == nil: init(gLocalRoots)
+      if gLocalRoots.d == nil:
+        init(gLocalRoots)
       add(gLocalRoots, c, slice.d[i][1])
 
-proc collectCyclesImpl(j: var GcEnv; slice: var CellSeq[Cell]) =
+proc collectCyclesImpl(j: var GcEnv, slice: var CellSeq[Cell]) =
   # All destruction is deferred to collection time: plain rc==0 garbage in
   # the roots buffer forms singleton SCCs with external count 0 and is freed
   # by the same machinery as the cycles.
@@ -1750,21 +1913,22 @@ proc collectCyclesImpl(j: var GcEnv; slice: var CellSeq[Cell]) =
     for i in countdown(last, 0):
       writeCell("root", slice.d[i][0], slice.d[i][1])
 
-  if gTraceBuf.d == nil: init gTraceBuf
+  if gTraceBuf.d == nil:
+    init gTraceBuf
   gTraceBuf.len = 0
   j.traceStack = gTraceBuf
   prepareCapture()
-  let cap = addr gCap   # hoist the TLS lookup out of the hot loops
+  let cap = addr gCap # hoist the TLS lookup out of the hot loops
   j.nScc = 0
 
   for i in countdown(last, 0):
     capture(slice.d[i][0], slice.d[i][1], j, cap)
   j.touched = cap.recs.len
   {.assume: 0 <= gCtx.slot and gCtx.slot < MaxPar.} # claimed in startCollection
-  atomicStoreN(addr gSlotPhase[gCtx.slot], 2, ATOMIC_RELEASE)  # capture done
+  atomicStoreN(addr gSlotPhase[gCtx.slot], 2, ATOMIC_RELEASE) # capture done
   if gCtx.amSolo:
     atomicStoreN(addr gSoloCapture, 0, ATOMIC_RELEASE)
-  collectorEvent()   # wake solo-gate and grace waiters
+  collectorEvent() # wake solo-gate and grace waiters
 
   # Unregister the processed candidates before computing deadness: only
   # cells that STAY registered count as externally referenced by the roots
@@ -1776,12 +1940,12 @@ proc collectCyclesImpl(j: var GcEnv; slice: var CellSeq[Cell]) =
   commitDead(j, cap)
   j.keepThreshold = j.freed == j.touched and j.touched > 0
 
-  gTraceBuf = j.traceStack   # hand the (possibly grown) buffer back
+  gTraceBuf = j.traceStack # hand the (possibly grown) buffer back
 
-proc runCollection(j: var GcEnv; slice: var CellSeq[Cell]) =
+proc runCollection(j: var GcEnv, slice: var CellSeq[Cell]) =
   ## Runs one collection over the stolen slice, concurrently with mutators
   ## AND with the other collecting threads over disjoint partitions.
-  yrcGcFenceEnter()      # freeze seq structure mutations, not ref writes
+  yrcGcFenceEnter() # freeze seq structure mutations, not ref writes
   if not gCtx.amSolo:
     # a solo collection claims with plain stores; nobody else may claim
     # cells until its capture phase is over
@@ -1793,7 +1957,7 @@ proc runCollection(j: var GcEnv; slice: var CellSeq[Cell]) =
   yrcGcFenceExit()
   finishCollection()
   if gSpareRoots.d == nil and slice.d != nil:
-    gSpareRoots = slice          # recycle it as the next steal's replacement
+    gSpareRoots = slice # recycle it as the next steal's replacement
   else:
     deinit slice
 
@@ -1829,7 +1993,8 @@ proc collectCycles() =
           else:
             rootsThreshold = 0
         elif rootsThreshold < high(int) div 4:
-          rootsThreshold = (if rootsThreshold <= 0: defaultThreshold else: rootsThreshold)
+          rootsThreshold =
+            (if rootsThreshold <= 0: defaultThreshold else: rootsThreshold)
           rootsThreshold = rootsThreshold div 2 +% rootsThreshold
           # Cost-aware: if this run was expensive (large graph), raise threshold more so we don't run again too soon
           if j.touched > nRoots *% 4:
@@ -1837,27 +2002,32 @@ proc collectCycles() =
           rootsThreshold = min(rootsThreshold, defaultThreshold *% 16)
           rootsThreshold = min(rootsThreshold, nRoots *% 2)
       when logOrc:
-        cfprintf(cstderr, "[collectCycles] end; freed %ld new threshold %ld\n", j.freed, rootsThreshold)
+        cfprintf(
+          cstderr, "[collectCycles] end; freed %ld new threshold %ld\n", j.freed,
+          rootsThreshold,
+        )
       when defined(nimOrcStats):
         inc freedCyclicObjects, j.freed
 
 when defined(nimOrcStats):
-  type
-    OrcStats* = object
-      freedCyclicObjects*: int
-      regFresh*, regRepeat*, regCross*, regSelf*: int
-      capTotal*, capRepeat*, capPruned*: int
+  type OrcStats* = object
+    freedCyclicObjects*: int
+    regFresh*, regRepeat*, regCross*, regSelf*: int
+    capTotal*, capRepeat*, capPruned*: int
+
   proc GC_orcStats*(): OrcStats =
     # freedCyclicObjects is per-thread; the registration/capture counters
     # are process-global (instrumentation for the epoch-stamp decision)
-    result = OrcStats(freedCyclicObjects: freedCyclicObjects,
+    result = OrcStats(
+      freedCyclicObjects: freedCyclicObjects,
       regFresh: atomicLoadN(addr gStatRegFresh, ATOMIC_RELAXED),
       regRepeat: atomicLoadN(addr gStatRegRepeat, ATOMIC_RELAXED),
       regCross: atomicLoadN(addr gStatRegCross, ATOMIC_RELAXED),
       regSelf: atomicLoadN(addr gStatRegSelf, ATOMIC_RELAXED),
       capTotal: atomicLoadN(addr gStatCapTotal, ATOMIC_RELAXED),
       capRepeat: atomicLoadN(addr gStatCapRepeat, ATOMIC_RELAXED),
-      capPruned: atomicLoadN(addr gStatCapPruned, ATOMIC_RELAXED))
+      capPruned: atomicLoadN(addr gStatCapPruned, ATOMIC_RELAXED),
+    )
 
 proc releaseCollectorScratch() =
   ## Drop TLS collector scratch (capture side structure, trace/free buffers,
@@ -1871,7 +2041,7 @@ proc releaseCollectorScratch() =
   deinit(gFreeBuf)
   {.assume: 0 <= gPendingLen.}
   let firstEmpty = gPendingLen # `deinit` is a call that leaves it alone
-  for i in firstEmpty ..< YrcMaxPending:  # only the empty entries
+  for i in firstEmpty ..< YrcMaxPending: # only the empty entries
     deinit(gPending[i].cells)
     deinit(gPending[i].watch)
   deinit(gCap.recs)
@@ -1888,8 +2058,9 @@ proc releaseCollectorScratch() =
   deinit(gCap.ages)
   deinit(gCap.slots)
 
-proc GC_runOrc* =
-  if lockState == Collecting: return
+proc GC_runOrc*() =
+  if lockState == Collecting:
+    return
   # an explicit collect must be exhaustive: age out every liveness stamp
   # so nothing is pruned, and young→old suspects become roots. Commit of
   # one round may `rememberGenSuspect` further cells (e.g. a dying bridge
@@ -1908,8 +2079,9 @@ proc GC_runOrc* =
     # every root was owned by another active collection and stays
     # registered (releaseSliceFlags): retrying cannot progress while that
     # collection, possibly a parked batch of an idle thread, holds its tag
-    if j.touched == 0: break
-  releasePending(all = true)   # GC_fullCollect must not leave a batch parked
+    if j.touched == 0:
+      break
+  releasePending(all = true) # GC_fullCollect must not leave a batch parked
   # A single large capture (e.g. reclaiming an 80k-node stamped web after
   # epoch advance) otherwise leaves tens of MB of TLS RawSeq capacity
   # resident for the rest of the process. Partial collects keep the
@@ -1935,13 +2107,14 @@ proc GC_prepareOrc*(): int {.inline.} =
   result = gLocalRoots.len
 
 proc GC_partialCollect*(limit: int) =
-  if lockState == Collecting: return
+  if lockState == Collecting:
+    return
   var slice = default(CellSeq[Cell])
   if startCollection(limit + 1, limit, slice, wait = true):
     var j = GcEnv()
     runCollection(j, slice)
 
-proc GC_fullCollect* =
+proc GC_fullCollect*() =
   GC_runOrc()
 
 proc nimYrcThreadTeardown() =
@@ -1949,14 +2122,15 @@ proc nimYrcThreadTeardown() =
   ## of ours is stranded in a queue no other thread hashes to, then spill
   ## our candidate buffer to the global orphan buffer, where the next
   ## collection on any thread adopts it.
-  releasePending(all = true)   # nobody else can release this thread's parked batches
+  releasePending(all = true) # nobody else can release this thread's parked batches
   drainStripe(getStripeIdx())
   # Suspects → roots before the orphan spill, otherwise young→old dec
   # targets on this thread would die with the TLS list.
   spillGenSuspects(addr gCtx)
   if gLocalRoots.len > 0:
     acquire gMergeLock
-    if roots.d == nil: init(roots)
+    if roots.d == nil:
+      init(roots)
     for i in 0 ..< gLocalRoots.len:
       add(roots, gLocalRoots.d[i][0], gLocalRoots.d[i][1])
     release gMergeLock
@@ -1966,22 +2140,27 @@ proc nimYrcThreadTeardown() =
     gLocalRoots.len = 0
   releaseCollectorScratch()
 
-proc GC_enableMarkAndSweep*() = GC_enableOrc()
-proc GC_disableMarkAndSweep*() = GC_disableOrc()
+proc GC_enableMarkAndSweep*() =
+  GC_enableOrc()
+
+proc GC_disableMarkAndSweep*() =
+  GC_disableOrc()
 
 const acyclicFlag = 1
 
 when optimizedOrc:
-  template markedAsCyclic(s: Cell; desc: PNimTypeV2): bool =
+  template markedAsCyclic(s: Cell, desc: PNimTypeV2): bool =
     (desc.flags and acyclicFlag) == 0 and (s.rc and maybeCycle) != 0
+
 elif defined(nimony):
-  template markedAsCyclic(s: Cell; desc: PNimTypeV2): bool =
+  template markedAsCyclic(s: Cell, desc: PNimTypeV2): bool =
     desc != nil # nimony passes nil for a type that cannot form a cycle
+
 else:
-  template markedAsCyclic(s: Cell; desc: PNimTypeV2): bool =
+  template markedAsCyclic(s: Cell, desc: PNimTypeV2): bool =
     (desc.flags and acyclicFlag) == 0
 
-proc enqueueDec(cell: Cell; desc: PNimTypeV2) {.inline.} =
+proc enqueueDec(cell: Cell, desc: PNimTypeV2) {.inline.} =
   ## LOCK-FREE producer for the deferred-dec queue: reserve a slot with a
   ## fetch-add, store the cell, then publish by storing the desc (release;
   ## desc != nil is the ready marker consumers wait for/skip). A reservation
@@ -2026,34 +2205,40 @@ proc nimDecRefIsLastDyn(p: pointer): bool {.compilerRtl, inl.} =
       result = atomicDec(head(p).rc, rcIncrement) == -rcIncrement
     else:
       let cell = head(p)
-      if (cell.rc and not rcMask) == 0: result = true
-      else: cell.rc = cell.rc -% rcIncrement
+      if (cell.rc and not rcMask) == 0:
+        result = true
+      else:
+        cell.rc = cell.rc -% rcIncrement
 
-proc nimDecRefIsLastCyclicStatic(p: pointer; desc: PNimTypeV2): bool {.compilerRtl, inl.} =
+proc nimDecRefIsLastCyclicStatic(
+    p: pointer, desc: PNimTypeV2
+): bool {.compilerRtl, inl.} =
   result = false
   if p != nil:
     enqueueDec(head(p), desc)
 
 proc unsureAsgnRef(dest: ptr pointer, src: pointer) {.inline.} =
   dest[] = src
-  if src != nil: nimIncRefCyclic(src, true)
+  if src != nil:
+    nimIncRefCyclic(src, true)
 
-proc yrcDec(tmp: pointer; desc: PNimTypeV2) {.inline.} =
+proc yrcDec(tmp: pointer, desc: PNimTypeV2) {.inline.} =
   if desc != nil:
     discard nimDecRefIsLastCyclicStatic(tmp, desc)
   else:
     discard nimDecRefIsLastCyclicDyn(tmp)
 
-template yrcSwapSlot(dest: ptr pointer; src: pointer; desc: PNimTypeV2) =
+template yrcSwapSlot(dest: ptr pointer, src: pointer, desc: PNimTypeV2) =
   when hasThreadSupport:
     let tmp = atomicLoadN(dest, ATOMIC_RELAXED)
     atomicStoreN(dest, src, ATOMIC_RELEASE)
   else:
     let tmp = dest[]
     dest[] = src
-  if tmp != nil: yrcDec(tmp, desc)
+  if tmp != nil:
+    yrcDec(tmp, desc)
 
-proc nimAsgnYrc(dest: ptr pointer; src: pointer; desc: PNimTypeV2) {.compilerRtl.} =
+proc nimAsgnYrc(dest: ptr pointer, src: pointer, desc: PNimTypeV2) {.compilerRtl.} =
   ## YRC write barrier for ref copy assignment. LOCK-FREE: the deferred dec
   ## of the old value doubles as the snapshot-at-the-beginning log (the
   ## collector peeks the toDec queues at commit time), and the direct atomic
@@ -2067,10 +2252,11 @@ proc nimAsgnYrc(dest: ptr pointer; src: pointer; desc: PNimTypeV2) {.compilerRtl
   ## data race in the program, not something the barrier has to arbitrate.
   ## The release orders the incRef of `src` before its publication, so a
   ## capture that reads `src` from the slot also sees its rc.
-  if src != nil: increment head(src)
+  if src != nil:
+    increment head(src)
   yrcSwapSlot(dest, src, desc)
 
-proc nimSinkYrc(dest: ptr pointer; src: pointer; desc: PNimTypeV2) {.compilerRtl.} =
+proc nimSinkYrc(dest: ptr pointer, src: pointer, desc: PNimTypeV2) {.compilerRtl.} =
   ## YRC write barrier for ref sink (move). No incRef on source.
   yrcSwapSlot(dest, src, desc)
 
@@ -2084,7 +2270,7 @@ proc nimMarkCyclic(p: pointer) {.compilerRtl, inl.} =
 initLock(gMergeLock)
 initLock(gWaitLock)
 initCond(gWaitCond)
-for i in 0..<NumStripes:
+for i in 0 ..< NumStripes:
   initLock(stripes[i].consumerLock)
 
 {.pop.}

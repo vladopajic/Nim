@@ -200,17 +200,19 @@ batchable: false
 when defined(nimPreviewSlimSystem):
   import std/assertions
 
-when not defined(js) and (defined(hotcodereloading) or
-                          defined(createNimHcr) or
-                          defined(testNimHcr)):
-  const
-    dllExt = when defined(windows): "dll"
-             elif defined(macosx): "dylib"
-             else: "so"
+when not defined(js) and
+    (defined(hotcodereloading) or defined(createNimHcr) or defined(testNimHcr)):
+  const dllExt =
+    when defined(windows):
+      "dll"
+    elif defined(macosx):
+      "dylib"
+    else:
+      "so"
   type
-    HcrProcGetter* = proc (libHandle: pointer, procName: cstring): pointer {.nimcall.}
-    HcrGcMarkerProc = proc () {.nimcall, raises: [].}
-    HcrModuleInitializer* = proc () {.nimcall.}
+    HcrProcGetter* = proc(libHandle: pointer, procName: cstring): pointer {.nimcall.}
+    HcrGcMarkerProc = proc() {.nimcall, raises: [].}
+    HcrModuleInitializer* = proc() {.nimcall.}
 
 when defined(createNimHcr):
   when system.appType != "lib":
@@ -225,12 +227,16 @@ when defined(createNimHcr):
       echo args
 
   proc sanitize(arg: Time): string =
-    when defined(testNimHcr): return "<time>"
-    else: return $arg
+    when defined(testNimHcr):
+      return "<time>"
+    else:
+      return $arg
 
-  proc sanitize(arg: string|cstring): string =
-    when defined(testNimHcr): return ($arg).splitFile.name.splitFile.name
-    else: return $arg
+  proc sanitize(arg: string | cstring): string =
+    when defined(testNimHcr):
+      return ($arg).splitFile.name.splitFile.name
+    else:
+      return $arg
 
   {.pragma: nimhcr, compilerproc, exportc, dynlib.}
 
@@ -242,8 +248,7 @@ when defined(createNimHcr):
       ## writable or executable, never both.
 
   when hostCPU notin ["i386", "amd64"] and not Arm64Jumps and not defined(nimdoc):
-    {.error: "hot code reloading has no jump table for " & hostCPU & " on " &
-      hostOS.}
+    {.error: "hot code reloading has no jump table for " & hostCPU & " on " & hostOS.}
   type
     ShortJumpInstruction {.packed.} = object
       opcode: byte
@@ -260,14 +265,17 @@ when defined(createNimHcr):
   proc writeJump(jumpTableEntry: ptr LongJumpInstruction, targetFn: pointer) =
     ## Writes a jump to the current procedure implementation.
     when Arm64Jumps:
-      proc clearCache(first, last: cstring) {.
-        importc: "__builtin___clear_cache", nodecl, raises: [].}
+      proc clearCache(
+        first, last: cstring
+      ) {.importc: "__builtin___clear_cache", nodecl, raises: [].}
         ## Flushes the instruction cache after writing a jump. The builtin
         ## takes `char*`, which C++ does not make from a `void*`.
 
       when JitJumpTable:
-        proc jitWriteProtect(enabled: cint) {.
-          importc: "pthread_jit_write_protect_np", header: "<pthread.h>", raises: [].}
+        proc jitWriteProtect(
+          enabled: cint
+        ) {.importc: "pthread_jit_write_protect_np", header: "<pthread.h>", raises: [].}
+
         jitWriteProtect(0)
       # Load the target address at offset eight, then branch to it in X16.
       let instructions = cast[ptr array[2, uint32]](jumpTableEntry)
@@ -277,8 +285,9 @@ when defined(createNimHcr):
       when JitJumpTable:
         jitWriteProtect(1)
       let first = cast[pointer](jumpTableEntry)
-      clearCache(cast[cstring](first),
-                 cast[cstring](first.shift(sizeof(LongJumpInstruction))))
+      clearCache(
+        cast[cstring](first), cast[cstring](first.shift(sizeof(LongJumpInstruction)))
+      )
       return
 
     let
@@ -305,55 +314,70 @@ when defined(createNimHcr):
   elif hostCPU == "arm64":
     const jumpSize = 16
 
-  const defaultJumpTableSize = case hostCPU
-                               of "i386": 50
-                               of "amd64": 500
-                               else: 50
+  const defaultJumpTableSize =
+    case hostCPU
+    of "i386": 50
+    of "amd64": 500
+    else: 50
 
   let jumpTableSizeStr = getEnv("HOT_CODE_RELOADING_JUMP_TABLE_SIZE")
-  let jumpTableSize = if jumpTableSizeStr.len > 0: parseInt(jumpTableSizeStr)
-                      else: defaultJumpTableSize
+  let jumpTableSize =
+    if jumpTableSizeStr.len > 0:
+      parseInt(jumpTableSizeStr)
+    else:
+      defaultJumpTableSize
 
   when JitJumpTable:
-    from std/posix import mmap, MAP_FAILED, MAP_PRIVATE, MAP_ANONYMOUS,
-      PROT_READ, PROT_WRITE, PROT_EXEC
+    from std/posix import
+      mmap, MAP_FAILED, MAP_PRIVATE, MAP_ANONYMOUS, PROT_READ, PROT_WRITE, PROT_EXEC
 
-    type
-      JitMemSeq = object
-        ## What the jump table needs of a `ReservedMemSeq`, in memory mapped
-        ## with `MAP_JIT`. The entries never move; the pages are zero and
-        ## get their memory when they are first written.
-        mem: ptr UncheckedArray[LongJumpInstruction]
-        len, maxLen: int
+    type JitMemSeq = object
+      ## What the jump table needs of a `ReservedMemSeq`, in memory mapped
+      ## with `MAP_JIT`. The entries never move; the pages are zero and
+      ## get their memory when they are first written.
+      mem: ptr UncheckedArray[LongJumpInstruction]
+      len, maxLen: int
 
     proc initJitMemSeq(maxLen: int): JitMemSeq =
       const MAP_JIT = 0x0800.cint
-      let mem = mmap(nil, maxLen * sizeof(LongJumpInstruction),
-                     PROT_READ or PROT_WRITE or PROT_EXEC,
-                     MAP_PRIVATE or MAP_ANONYMOUS or MAP_JIT, -1, 0)
-      if mem == MAP_FAILED: raiseOSError(osLastError())
-      JitMemSeq(mem: cast[ptr UncheckedArray[LongJumpInstruction]](mem),
-                len: 0, maxLen: maxLen)
+      let mem = mmap(
+        nil,
+        maxLen * sizeof(LongJumpInstruction),
+        PROT_READ or PROT_WRITE or PROT_EXEC,
+        MAP_PRIVATE or MAP_ANONYMOUS or MAP_JIT,
+        -1,
+        0,
+      )
+      if mem == MAP_FAILED:
+        raiseOSError(osLastError())
+      JitMemSeq(
+        mem: cast[ptr UncheckedArray[LongJumpInstruction]](mem), len: 0, maxLen: maxLen
+      )
 
-    proc len(s: JitMemSeq): int = s.len
+    proc len(s: JitMemSeq): int =
+      s.len
 
     proc setLen(s: var JitMemSeq, newLen: int) =
       if newLen > s.maxLen:
-        raise newException(RangeDefect,
-          "the jump table is full; raise HOT_CODE_RELOADING_JUMP_TABLE_SIZE")
+        raise newException(
+          RangeDefect,
+          "the jump table is full; raise HOT_CODE_RELOADING_JUMP_TABLE_SIZE",
+        )
       s.len = newLen
 
-    proc `[]`(s: var JitMemSeq, i: int): var LongJumpInstruction = s.mem[i]
+    proc `[]`(s: var JitMemSeq, i: int): var LongJumpInstruction =
+      s.mem[i]
 
   # TODO: perhaps keep track of free slots due to removed procs using a free list
   when JitJumpTable:
-    var jumpTable = initJitMemSeq(
-      jumpTableSize * 1024 * 1024 div sizeof(LongJumpInstruction))
+    var jumpTable =
+      initJitMemSeq(jumpTableSize * 1024 * 1024 div sizeof(LongJumpInstruction))
   else:
     var jumpTable = ReservedMemSeq[LongJumpInstruction].init(
       memStart = cast[pointer](0x10000000),
       maxLen = jumpTableSize * 1024 * 1024 div sizeof(LongJumpInstruction),
-      accessFlags = memExecReadWrite)
+      accessFlags = memExecReadWrite,
+    )
 
   type
     ProcSym = object
@@ -365,8 +389,9 @@ when defined(createNimHcr):
       markerProc: HcrGcMarkerProc
       gen: int
       size: int
-      typeKey: string ## The compiler's hash of the global's type layout; "" for
-                      ## the runtime's own globals, whose size may change.
+      typeKey: string
+        ## The compiler's hash of the global's type layout; "" for
+        ## the runtime's own globals, whose size may change.
 
     ModuleDesc = object
       procs: Table[string, ProcSym]
@@ -377,7 +402,7 @@ when defined(createNimHcr):
       gen: int
       loadedIn: int # the generation whose reload loaded the library
       lastModification: Time
-      handlers: seq[tuple[isBefore: bool, cb: proc () {.nimcall.}]]
+      handlers: seq[tuple[isBefore: bool, cb: proc() {.nimcall.}]]
 
   proc newModuleDesc(): ModuleDesc =
     result.procs = initTable[string, ProcSym]()
@@ -419,7 +444,9 @@ when defined(createNimHcr):
       result = addr jumpTable[len]
       modules[module].procs[name] = ProcSym(jump: result, gen: generation)
 
-  proc hcrRegisterProc*(module: cstring, name: cstring, fn: pointer): pointer {.nimhcr.} =
+  proc hcrRegisterProc*(
+      module: cstring, name: cstring, fn: pointer
+  ): pointer {.nimhcr.} =
     trace "  register proc: ", module.sanitize, " ", name
     # Please note: We must allocate a local copy of the strings, because the supplied
     # `cstring` will reside in the data segment of a DLL that will be later unloaded.
@@ -445,22 +472,25 @@ when defined(createNimHcr):
     ## the runtime's own globals, whose size may change.
     oldKey.len > 0 and (oldSize != size or oldKey != key)
 
-  proc stopForChangedLayout(kind, module, name: string,
-                            oldSize, size: int) {.noreturn.} =
+  proc stopForChangedLayout(
+      kind, module, name: string, oldSize, size: int
+  ) {.noreturn.} =
     ## The new code would read the memory with the new layout. Not an
     ## exception: the reload has already started and its state cannot be
     ## handed back.
-    stderr.writeLine "hot code reloading: the type of ", kind, " '", name,
-      "' in module '", module, "' changed (size ", oldSize, " -> ", size,
-      "); reloading cannot keep its value, restart the program"
+    stderr.writeLine "hot code reloading: the type of ",
+      kind, " '", name, "' in module '", module, "' changed (size ", oldSize, " -> ",
+      size, "); reloading cannot keep its value, restart the program"
     quit(QuitFailure)
 
-  proc hcrRegisterGlobal*(module: cstring,
-                          name: cstring,
-                          size: Natural,
-                          typeKey: cstring,
-                          gcMarker: HcrGcMarkerProc,
-                          outPtr: ptr pointer): bool {.nimhcr.} =
+  proc hcrRegisterGlobal*(
+      module: cstring,
+      name: cstring,
+      size: Natural,
+      typeKey: cstring,
+      gcMarker: HcrGcMarkerProc,
+      outPtr: ptr pointer,
+  ): bool {.nimhcr.} =
     trace "  register global: ", module.sanitize, " ", name
     # Please note: We must allocate local copies of the strings, because the supplied
     # `cstring` will reside in the data segment of a DLL that will be later unloaded.
@@ -482,11 +512,9 @@ when defined(createNimHcr):
       return false
     do:
       outPtr[] = alloc0(size)
-      modules[module].globals[name] = GlobalVarSym(p: outPtr[],
-                                                   gen: generation,
-                                                   markerProc: gcMarker,
-                                                   size: size,
-                                                   typeKey: typeKey)
+      modules[module].globals[name] = GlobalVarSym(
+        p: outPtr[], gen: generation, markerProc: gcMarker, size: size, typeKey: typeKey
+      )
       return true
 
   proc hcrGetGlobal*(module: cstring, name: cstring): pointer {.nimhcr.} =
@@ -499,17 +527,18 @@ when defined(createNimHcr):
   # program starts a thread. This library may be built with --threads:off,
   # so the slots come from C's allocator and not from Nim's, which would be
   # shared between threads without a lock.
-  type
-    ThreadVarSlot = object
-      next: ptr ThreadVarSlot
-      data: pointer
-      key: cstring # "module" & '\0' & "name", owned by the slot
-      size: int
-      typeKey: cstring # the compiler's hash of the type's layout, owned by the slot
+  type ThreadVarSlot = object
+    next: ptr ThreadVarSlot
+    data: pointer
+    key: cstring # "module" & '\0' & "name", owned by the slot
+    size: int
+    typeKey: cstring # the compiler's hash of the type's layout, owned by the slot
 
   proc c_calloc(n, size: csize_t): pointer {.importc: "calloc", header: "<stdlib.h>".}
   proc c_free(p: pointer) {.importc: "free", header: "<stdlib.h>".}
-  proc c_memcmp(a, b: pointer, size: csize_t): cint {.importc: "memcmp", header: "<string.h>".}
+  proc c_memcmp(
+    a, b: pointer, size: csize_t
+  ): cint {.importc: "memcmp", header: "<string.h>".}
 
   proc freeThreadVarSlots(first: pointer) {.noconv.} =
     ## At the end of a thread: its slots go, and what they hold is not
@@ -525,34 +554,55 @@ when defined(createNimHcr):
       slot = next
 
   when defined(windows):
-    proc FlsAlloc(callback: proc (data: pointer) {.stdcall.}): uint32 {.
-      importc, stdcall, dynlib: "kernel32".}
+    proc FlsAlloc(
+      callback: proc(data: pointer) {.stdcall.}
+    ): uint32 {.importc, stdcall, dynlib: "kernel32".}
+
     proc FlsGetValue(index: uint32): pointer {.importc, stdcall, dynlib: "kernel32".}
-    proc FlsSetValue(index: uint32, data: pointer): int32 {.importc, stdcall, dynlib: "kernel32".}
-    proc freeAtThreadEnd(first: pointer) {.stdcall.} = freeThreadVarSlots(first)
+    proc FlsSetValue(
+      index: uint32, data: pointer
+    ): int32 {.importc, stdcall, dynlib: "kernel32".}
+
+    proc freeAtThreadEnd(first: pointer) {.stdcall.} =
+      freeThreadVarSlots(first)
+
     let threadVarsKey = FlsAlloc(freeAtThreadEnd)
     doAssert threadVarsKey != 0xFFFF_FFFF'u32, "FlsAlloc failed"
-    template firstSlot(): pointer = FlsGetValue(threadVarsKey)
-    template setFirstSlot(slot: pointer) = discard FlsSetValue(threadVarsKey, slot)
+    template firstSlot(): pointer =
+      FlsGetValue(threadVarsKey)
+
+    template setFirstSlot(slot: pointer) =
+      discard FlsSetValue(threadVarsKey, slot)
+
   else:
     when not defined(macosx):
       {.passl: "-pthread".}
     type PthreadKey {.importc: "pthread_key_t", header: "<pthread.h>".} = object
-    proc pthread_key_create(key: ptr PthreadKey,
-                            destructor: proc (data: pointer) {.noconv.}): cint {.
-      importc, header: "<pthread.h>".}
-    proc pthread_getspecific(key: PthreadKey): pointer {.importc, header: "<pthread.h>".}
-    proc pthread_setspecific(key: PthreadKey, data: pointer): cint {.
-      importc, header: "<pthread.h>".}
+    proc pthread_key_create(
+      key: ptr PthreadKey, destructor: proc(data: pointer) {.noconv.}
+    ): cint {.importc, header: "<pthread.h>".}
+
+    proc pthread_getspecific(
+      key: PthreadKey
+    ): pointer {.importc, header: "<pthread.h>".}
+
+    proc pthread_setspecific(
+      key: PthreadKey, data: pointer
+    ): cint {.importc, header: "<pthread.h>".}
+
     var threadVarsKey: PthreadKey
     doAssert pthread_key_create(addr threadVarsKey, freeThreadVarSlots) == 0,
       "pthread_key_create failed"
-    template firstSlot(): pointer = pthread_getspecific(threadVarsKey)
-    template setFirstSlot(slot: pointer) =
-      doAssert pthread_setspecific(threadVarsKey, slot) == 0, "pthread_setspecific failed"
+    template firstSlot(): pointer =
+      pthread_getspecific(threadVarsKey)
 
-  proc hcrGetThreadVar*(module: cstring, name: cstring, size: int,
-                        typeKey: cstring): pointer {.nimhcr.} =
+    template setFirstSlot(slot: pointer) =
+      doAssert pthread_setspecific(threadVarsKey, slot) == 0,
+        "pthread_setspecific failed"
+
+  proc hcrGetThreadVar*(
+      module: cstring, name: cstring, size: int, typeKey: cstring
+  ): pointer {.nimhcr.} =
     ## The slot of the calling thread for the threadvar `name` of `module`,
     ## `size` bytes made zero on first use. A slot kept from before a reload
     ## was laid out for the old type: like a global, it stops the program when
@@ -573,7 +623,8 @@ when defined(createNimHcr):
     slot.data = c_calloc(1, csize_t(max(size, 1)))
     slot.key = cast[cstring](c_calloc(1, csize_t(keyLen)))
     slot.typeKey = cast[cstring](c_calloc(1, csize_t(typeKey.len + 1)))
-    doAssert slot.data != nil and slot.key != nil and slot.typeKey != nil, "out of memory"
+    doAssert slot.data != nil and slot.key != nil and slot.typeKey != nil,
+      "out of memory"
     copyMem(slot.key, module, module.len)
     copyMem(addr slot.key[module.len + 1], name, name.len)
     copyMem(slot.typeKey, typeKey, typeKey.len)
@@ -609,8 +660,8 @@ when defined(createNimHcr):
     cleanup modules[module].procs:
       modules[module].procs.del(name)
 
-  const KeepsReplacedLibs = defined(gcArc) or defined(gcOrc) or
-                            defined(gcAtomicArc) or defined(gcYrc)
+  const KeepsReplacedLibs =
+    defined(gcArc) or defined(gcOrc) or defined(gcAtomicArc) or defined(gcYrc)
     ## With ARC/ORC a string or seq literal is not copied when it is stored:
     ## a global that outlives the reload can point into the constant data of
     ## the library it was set from. Such a library stays loaded.
@@ -644,12 +695,13 @@ when defined(createNimHcr):
     modules[name].lastModification = getLastModificationTime(name)
 
     # update the list of imports by the module
-    let getImportsProc = cast[proc (): ptr pointer {.nimcall.}](
-      checkedSymAddr(lib, "HcrGetImportedModules"))
+    let getImportsProc = cast[proc(): ptr pointer {.nimcall.}](checkedSymAddr(
+      lib, "HcrGetImportedModules"
+    ))
     modules[name].imports = getListOfModules(getImportsProc())
     # get the hash of the module
-    let getHashProc = cast[proc (): cstring {.nimcall.}](
-      checkedSymAddr(lib, "HcrGetSigHash"))
+    let getHashProc =
+      cast[proc(): cstring {.nimcall.}](checkedSymAddr(lib, "HcrGetSigHash"))
     modules[name].hash = $getHashProc()
     hashToModuleMap[modules[name].hash] = name
 
@@ -660,12 +712,15 @@ when defined(createNimHcr):
 
   proc initHcrData(name: cstring) {.nimhcr.} =
     trace "HCR Hcr init: ", name.sanitize
-    cast[proc (h: pointer, gpa: HcrProcGetter) {.nimcall.}](
-      checkedSymAddr(modules[$name].handle, "HcrInit000"))(hcrDynlibHandle, getProcAddr)
+    cast[proc(h: pointer, gpa: HcrProcGetter) {.nimcall.}](checkedSymAddr(
+      modules[$name].handle, "HcrInit000"
+    ))(hcrDynlibHandle, getProcAddr)
 
   proc initTypeInfoGlobals(name: cstring) {.nimhcr.} =
     trace "HCR TypeInfo globals init: ", name.sanitize
-    cast[HcrModuleInitializer](checkedSymAddr(modules[$name].handle, "HcrCreateTypeInfos"))()
+    cast[HcrModuleInitializer](checkedSymAddr(
+      modules[$name].handle, "HcrCreateTypeInfos"
+    ))()
 
   proc initPointerData(name: cstring) {.nimhcr.} =
     trace "HCR Dat init: ", name.sanitize
@@ -689,7 +744,8 @@ when defined(createNimHcr):
           continue
         # skip updating an unmodified module but continue traversing its dependencies
         if modules[curr].lastModification >= getLastModificationTime(curr):
-          trace "HCR SKIP (not modified): ", curr.sanitize, " ", modules[curr].lastModification.sanitize
+          trace "HCR SKIP (not modified): ",
+            curr.sanitize, " ", modules[curr].lastModification.sanitize
           # update generation so module doesn't get collected
           modules[curr].gen = generation
           # recurse to imported modules - they might be changed
@@ -724,8 +780,13 @@ when defined(createNimHcr):
     for curr in modulesToInit:
       cleanupSymbols(curr)
 
-  proc hcrInit*(moduleList: ptr pointer, main, sys: cstring,
-                datInit: HcrModuleInitializer, handle: pointer, gpa: HcrProcGetter) {.nimhcr.} =
+  proc hcrInit*(
+      moduleList: ptr pointer,
+      main, sys: cstring,
+      datInit: HcrModuleInitializer,
+      handle: pointer,
+      gpa: HcrProcGetter,
+  ) {.nimhcr.} =
     trace "HCR INITING: ", main.sanitize, " gen: ", generation
     # initialize globals
     root = $main
@@ -750,7 +811,8 @@ when defined(createNimHcr):
     ## `afterCodeReload` handlers, whether that reload loaded it: by then the
     ## library on disk is the loaded one.
     let module = hashToModuleMap[moduleHash]
-    return isNewerOnDisk(module) or
+    return
+      isNewerOnDisk(module) or
       (runningAfterHandlers and modules[module].loadedIn == generation)
 
   proc hcrReloadNeeded*(): bool {.nimhcr.} =
@@ -772,10 +834,12 @@ when defined(createNimHcr):
     # can be manipulated from external programs without reloading.
     when declared(GC_disable):
       GC_disable()
-      defer: GC_enable()
+      defer:
+        GC_enable()
     elif declared(GC_disableOrc):
       GC_disableOrc()
-      defer: GC_enableOrc()
+      defer:
+        GC_enableOrc()
 
     inc(generation)
     trace "HCR RELOADING: ", generation
@@ -784,7 +848,8 @@ when defined(createNimHcr):
 
     proc recursiveExecuteHandlers(isBefore: bool, module: string) =
       # do not process an already traversed module
-      if traversedHandlerModules.containsOrIncl(module): return
+      if traversedHandlerModules.containsOrIncl(module):
+        return
       traversedHandlerModules.incl module
       # first recurse to do a DFS traversal
       for curr in modules[module].imports:
@@ -792,7 +857,7 @@ when defined(createNimHcr):
       # and then execute the handlers - from leaf modules all the way up to the root module
       for curr in modules[module].handlers:
         if curr.isBefore == isBefore:
-         curr.cb()
+          curr.cb()
 
     # first execute the before reload handlers
     traversedHandlerModules.clear()
@@ -819,9 +884,8 @@ when defined(createNimHcr):
       hashToModuleMap.del(modules[name].hash)
       modules.del(name)
 
-  proc hcrAddEventHandler*(isBefore: bool, cb: proc () {.nimcall.}) {.nimhcr.} =
-    modules[currentModule].handlers.add(
-      (isBefore: isBefore, cb: cb))
+  proc hcrAddEventHandler*(isBefore: bool, cb: proc() {.nimcall.}) {.nimhcr.} =
+    modules[currentModule].handlers.add((isBefore: isBefore, cb: cb))
 
   proc hcrAddModule*(module: cstring) {.nimhcr.} =
     if not modules.contains($module):
@@ -841,30 +905,44 @@ when defined(createNimHcr):
 
 elif defined(hotcodereloading) or defined(testNimHcr):
   when not defined(js):
-    const
-      nimhcrLibname = when defined(windows): "nimhcr." & dllExt
-                      elif defined(macosx): "libnimhcr." & dllExt
-                      else: "libnimhcr." & dllExt
+    const nimhcrLibname =
+      when defined(windows):
+        "nimhcr." & dllExt
+      elif defined(macosx):
+        "libnimhcr." & dllExt
+      else:
+        "libnimhcr." & dllExt
 
     {.pragma: nimhcr, compilerproc, importc, dynlib: nimhcrLibname.}
 
-    proc hcrRegisterProc*(module: cstring, name: cstring, fn: pointer): pointer {.nimhcr.}
+    proc hcrRegisterProc*(
+      module: cstring, name: cstring, fn: pointer
+    ): pointer {.nimhcr.}
 
     proc hcrGetProc*(module: cstring, name: cstring): pointer {.nimhcr.}
 
-    proc hcrRegisterGlobal*(module: cstring, name: cstring, size: Natural,
-                            typeKey: cstring, gcMarker: HcrGcMarkerProc,
-                            outPtr: ptr pointer): bool {.nimhcr.}
+    proc hcrRegisterGlobal*(
+      module: cstring,
+      name: cstring,
+      size: Natural,
+      typeKey: cstring,
+      gcMarker: HcrGcMarkerProc,
+      outPtr: ptr pointer,
+    ): bool {.nimhcr.}
+
     proc hcrGetGlobal*(module: cstring, name: cstring): pointer {.nimhcr.}
 
-    proc hcrGetThreadVar*(module: cstring, name: cstring, size: int,
-                          typeKey: cstring): pointer {.nimhcr.}
+    proc hcrGetThreadVar*(
+      module: cstring, name: cstring, size: int, typeKey: cstring
+    ): pointer {.nimhcr.}
 
-    proc hcrInit*(moduleList: ptr pointer,
-                  main, sys: cstring,
-                  datInit: HcrModuleInitializer,
-                  handle: pointer,
-                  gpa: HcrProcGetter) {.nimhcr.}
+    proc hcrInit*(
+      moduleList: ptr pointer,
+      main, sys: cstring,
+      datInit: HcrModuleInitializer,
+      handle: pointer,
+      gpa: HcrProcGetter,
+    ) {.nimhcr.}
 
     proc hcrAddModule*(module: cstring) {.nimhcr.}
 
@@ -874,19 +952,17 @@ elif defined(hotcodereloading) or defined(testNimHcr):
 
     proc hcrPerformCodeReload*() {.nimhcr.}
 
-    proc hcrAddEventHandler*(isBefore: bool, cb: proc () {.nimcall.}) {.nimhcr.}
+    proc hcrAddEventHandler*(isBefore: bool, cb: proc() {.nimcall.}) {.nimhcr.}
 
     proc hcrMarkGlobals*() {.raises: [], nimhcr, nimcall, gcsafe.}
 
     when declared(nimRegisterGlobalMarker):
       nimRegisterGlobalMarker(cast[GlobalMarkerProc](hcrMarkGlobals))
-
   else:
     proc hcrHasModuleChanged*(moduleHash: string): bool =
       # TODO
       false
 
-    proc hcrAddEventHandler*(isBefore: bool, cb: proc () {.nimcall.}) =
+    proc hcrAddEventHandler*(isBefore: bool, cb: proc() {.nimcall.}) =
       # TODO
       discard
-

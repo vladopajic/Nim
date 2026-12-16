@@ -19,7 +19,7 @@ runnableExamples("-r:off"):
   # It will respond to all requests with a `200 OK` response code and "Hello World"
   # as the response body.
   import std/asyncdispatch
-  proc main {.async.} =
+  proc main() {.async.} =
     var server = newAsyncHttpServer()
     proc cb(req: Request) {.async.} =
       echo (req.reqMethod, req.url, req.headers)
@@ -49,8 +49,7 @@ when defined(nimPreviewSlimSystem):
 
 export httpcore except parseHeader
 
-const
-  maxLine = 8*1024
+const maxLine = 8 * 1024
 
 # TODO: If it turns out that the decisions that asynchttpserver makes
 # explicitly, about whether to close the client sockets or upgrade them are
@@ -64,7 +63,7 @@ type
     headers*: HttpHeaders
     protocol*: tuple[orig: string, major, minor: int]
     url*: Uri
-    hostname*: string    ## The hostname of the client that made the request.
+    hostname*: string ## The hostname of the client that made the request.
     body*: string
 
   AsyncHttpServer* = ref object
@@ -88,8 +87,9 @@ proc getPort*(self: AsyncHttpServer): Port {.since: (1, 5, 1).} =
     server.close()
   result = getLocalAddr(self.socket)[1]
 
-proc newAsyncHttpServer*(reuseAddr = true, reusePort = false,
-                         maxBody = 8388608, readTimeout = 0): AsyncHttpServer =
+proc newAsyncHttpServer*(
+    reuseAddr = true, reusePort = false, maxBody = 8388608, readTimeout = 0
+): AsyncHttpServer =
   ## Creates a new `AsyncHttpServer` instance.
   ##
   ## `readTimeout` is the number of milliseconds a client has to deliver a
@@ -106,8 +106,12 @@ proc newAsyncHttpServer*(reuseAddr = true, reusePort = false,
   ##
   ## A `readTimeout` of 0 (the default) or less means that the server waits for
   ## requests for as long as it takes. `readTimeout` was added in version 2.3.1.
-  result = AsyncHttpServer(reuseAddr: reuseAddr, reusePort: reusePort,
-                           maxBody: maxBody, readTimeout: readTimeout)
+  result = AsyncHttpServer(
+    reuseAddr: reuseAddr,
+    reusePort: reusePort,
+    maxBody: maxBody,
+    readTimeout: readTimeout,
+  )
 
 proc addHeaders(msg: var string, headers: HttpHeaders) =
   for k, v in headers:
@@ -119,8 +123,9 @@ proc sendHeaders*(req: Request, headers: HttpHeaders): Future[void] =
   addHeaders(msg, headers)
   return req.client.send(msg)
 
-proc respond*(req: Request, code: HttpCode, content: string,
-              headers: HttpHeaders = nil): Future[void] =
+proc respond*(
+    req: Request, code: HttpCode, content: string, headers: HttpHeaders = nil
+): Future[void] =
   ## Responds to the request with the specified `HttpCode`, headers and
   ## content.
   ##
@@ -166,8 +171,7 @@ proc parseProtocol(protocol: string): tuple[orig: string, major, minor: int] =
   result = default(tuple[orig: string, major, minor: int])
   var i = protocol.skipIgnoreCase("HTTP/")
   if i != 5:
-    raise newException(ValueError, "Invalid request protocol. Got: " &
-        protocol)
+    raise newException(ValueError, "Invalid request protocol. Got: " & protocol)
   result.orig = protocol
   var n = protocol.parseSaturatedNatural(result.major, i)
   i.inc n
@@ -188,15 +192,18 @@ func hasChunkedEncoding(request: Request): bool =
 func isValidHeaderLine(line: string): bool =
   ## Whether `line` starts with a field name (a token) directly followed by
   ## a colon. https://www.rfc-editor.org/rfc/rfc9110#section-5.1
-  const tchar = {'!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^',
-                 '_', '`', '|', '~'} + Digits + Letters
+  const tchar =
+    {'!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~'} + Digits +
+    Letters
   var i = 0
-  while i < line.len and line[i] in tchar: inc i
+  while i < line.len and line[i] in tchar:
+    inc i
   result = i > 0 and i < line.len and line[i] == ':'
 
-type
-  Framing = enum
-    fraOk, fraBad, fraUnsupported
+type Framing = enum
+  fraOk
+  fraBad
+  fraUnsupported
 
 func checkFraming(request: Request): Framing =
   ## Validates `Transfer-Encoding` and `Content-Length`. After this only one
@@ -212,8 +219,10 @@ func checkFraming(request: Request): Framing =
     var codings: seq[string] = @[]
     for coding in seq[string](request.headers["Transfer-Encoding"]):
       let c = coding.strip(chars = {' ', '\t'})
-      if c.len > 0: codings.add c
-    if codings.len == 0: return fraBad
+      if c.len > 0:
+        codings.add c
+    if codings.len == 0:
+      return fraBad
     for c in codings:
       if cmpIgnoreCase(c, "chunked") != 0:
         # gzip etc. are not decoded, so we cannot know where the body ends
@@ -224,39 +233,47 @@ func checkFraming(request: Request): Framing =
     var first = ""
     for value in seq[string](request.headers["Content-Length"]):
       let v = value.strip(chars = {' ', '\t'})
-      if v.len == 0 or not v.allCharsInSet(Digits): return fraBad
-      if first.len == 0: first = v
-      elif v != first: return fraBad
-  if request.headers.hasKey("Host") and
-      seq[string](request.headers["Host"]).len != 1:
+      if v.len == 0 or not v.allCharsInSet(Digits):
+        return fraBad
+      if first.len == 0:
+        first = v
+      elif v != first:
+        return fraBad
+  if request.headers.hasKey("Host") and seq[string](request.headers["Host"]).len != 1:
     result = fraBad
 
-func parseChunkSize(line: string; size: var int): bool =
+func parseChunkSize(line: string, size: var int): bool =
   ## Parses the `chunk-size [ chunk-ext ]` line of a chunked body.
   ## Only hex digits are accepted as the size; extensions are ignored.
   size = 0
   var i = 0
   while i < line.len and line[i] in HexDigits:
-    if size > high(int) div 16: return false
+    if size > high(int) div 16:
+      return false
     let c = line[i]
-    size = size * 16 + (case c
-      of '0'..'9': ord(c) - ord('0')
-      of 'a'..'f': ord(c) - ord('a') + 10
-      else: ord(c) - ord('A') + 10)
+    size =
+      size * 16 + (
+        case c
+        of '0' .. '9': ord(c) - ord('0')
+        of 'a' .. 'f': ord(c) - ord('a') + 10
+        else:
+          ord(c) - ord('A') + 10
+      )
     inc i
-  if i == 0: return false
-  while i < line.len and line[i] in {' ', '\t'}: inc i
+  if i == 0:
+    return false
+  while i < line.len and line[i] in {' ', '\t'}:
+    inc i
   result = i == line.len or line[i] == ';'
 
 proc processRequest(
-  server: AsyncHttpServer,
-  req: FutureVar[Request],
-  client: AsyncSocket,
-  address: sink string,
-  lineFut: FutureVar[string],
-  callback: proc (request: Request): Future[void] {.closure, gcsafe.},
+    server: AsyncHttpServer,
+    req: FutureVar[Request],
+    client: AsyncSocket,
+    address: sink string,
+    lineFut: FutureVar[string],
+    callback: proc(request: Request): Future[void] {.closure, gcsafe.},
 ): Future[bool] {.async.} =
-
   # Alias `request` to `req.mget()` so we don't have to write `mget` everywhere.
   template request(): Request =
     req.mget()
@@ -264,7 +281,11 @@ proc processRequest(
   # One timer bounds the request from the moment we start waiting for it until
   # its last byte, so that sending it in dribs does not extend the time.
   # `nil` when the server has no `readTimeout`.
-  let expiry = if server.readTimeout > 0: sleepAsync(server.readTimeout) else: nil
+  let expiry =
+    if server.readTimeout > 0:
+      sleepAsync(server.readTimeout)
+    else:
+      nil
 
   template expired(read: untyped): bool =
     ## Whether `expiry` passed before `read` finished. `read` is then still
@@ -287,7 +308,7 @@ proc processRequest(
 
   # We should skip at least one empty line before the request
   # https://tools.ietf.org/html/rfc7230#section-3.5
-  for i in 0..1:
+  for i in 0 .. 1:
     lineFut.mget().setLen(0)
     lineFut.clean()
     let reading = client.recvLineInto(lineFut, maxLength = maxLine)
@@ -314,15 +335,24 @@ proc processRequest(
     case i
     of 0:
       case linePart
-      of "GET": request.reqMethod = HttpGet
-      of "POST": request.reqMethod = HttpPost
-      of "HEAD": request.reqMethod = HttpHead
-      of "PUT": request.reqMethod = HttpPut
-      of "DELETE": request.reqMethod = HttpDelete
-      of "PATCH": request.reqMethod = HttpPatch
-      of "OPTIONS": request.reqMethod = HttpOptions
-      of "CONNECT": request.reqMethod = HttpConnect
-      of "TRACE": request.reqMethod = HttpTrace
+      of "GET":
+        request.reqMethod = HttpGet
+      of "POST":
+        request.reqMethod = HttpPost
+      of "HEAD":
+        request.reqMethod = HttpHead
+      of "PUT":
+        request.reqMethod = HttpPut
+      of "DELETE":
+        request.reqMethod = HttpDelete
+      of "PATCH":
+        request.reqMethod = HttpPatch
+      of "OPTIONS":
+        request.reqMethod = HttpOptions
+      of "CONNECT":
+        request.reqMethod = HttpConnect
+      of "TRACE":
+        request.reqMethod = HttpTrace
       else:
         # The headers and the body of this request are not read, so the
         # connection cannot be reused.
@@ -354,24 +384,30 @@ proc processRequest(
     let reading = client.recvLineInto(lineFut, maxLength = maxLine)
     if expired(reading):
       await request.respondError(Http408)
-      client.close(); return false
+      client.close()
+      return false
     await reading
 
     if lineFut.mget == "":
-      client.close(); return false
+      client.close()
+      return false
     if lineFut.mget.len > maxLine:
       await request.respondError(Http413)
-      client.close(); return false
-    if lineFut.mget == "\c\L": break
+      client.close()
+      return false
+    if lineFut.mget == "\c\L":
+      break
     if not isValidHeaderLine(lineFut.mget):
       # Whitespace before the colon or an obsolete line folding would make
       # us see different headers than a proxy in front of us.
       await request.respondError(Http400)
-      client.close(); return false
+      client.close()
+      return false
     let (key, value) = parseHeader(lineFut.mget)
     # Repeated fields are combined, as if their values were a comma separated
     # list, instead of letting the last one silently win.
-    for v in value: request.headers.add(key, v)
+    for v in value:
+      request.headers.add(key, v)
     inc headerCount
     # Ensure the client isn't trying to DoS us.
     if headerCount > headerLimit:
@@ -383,7 +419,8 @@ proc processRequest(
   # every request whose length a proxy could see differently.
   # https://www.rfc-editor.org/rfc/rfc9112#section-6.3
   case checkFraming(request)
-  of fraOk: discard
+  of fraOk:
+    discard
   of fraBad:
     await request.respondError(Http400)
     return false
@@ -418,7 +455,9 @@ proc processRequest(
         return false
       request.body = await body
       if request.body.len != contentLength:
-        await request.respond(Http400, "Bad Request. Content-Length does not match actual.")
+        await request.respond(
+          Http400, "Bad Request. Content-Length does not match actual."
+        )
         return false
   elif hasChunkedEncoding(request):
     # https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Transfer-Encoding
@@ -484,7 +523,8 @@ proc processRequest(
       if lineFut.mget.len > maxLine:
         await request.respondError(Http413)
         return false
-      if lineFut.mget == "\c\L": break
+      if lineFut.mget == "\c\L":
+        break
       inc trailers
       if trailers > headerLimit:
         await request.respondError(Http400)
@@ -503,10 +543,13 @@ proc processRequest(
   # connection will not be closed and will be kept in the connection pool.
 
   # Persistent connections
-  if (request.protocol == HttpVer11 and
-      cmpIgnoreCase(request.headers.getOrDefault("connection"), "close") != 0) or
-     (request.protocol == HttpVer10 and
-      cmpIgnoreCase(request.headers.getOrDefault("connection"), "keep-alive") == 0):
+  if (
+    request.protocol == HttpVer11 and
+    cmpIgnoreCase(request.headers.getOrDefault("connection"), "close") != 0
+  ) or (
+    request.protocol == HttpVer10 and
+    cmpIgnoreCase(request.headers.getOrDefault("connection"), "keep-alive") == 0
+  ):
     # In HTTP 1.1 we assume that connection is persistent. Unless connection
     # header states otherwise.
     # In HTTP 1.0 we assume that the connection should not be persistent.
@@ -516,9 +559,12 @@ proc processRequest(
     request.client.close()
     return false
 
-proc processClient(server: AsyncHttpServer, client: AsyncSocket, address: string,
-                   callback: proc (request: Request):
-                      Future[void] {.closure, gcsafe.}) {.async.} =
+proc processClient(
+    server: AsyncHttpServer,
+    client: AsyncSocket,
+    address: string,
+    callback: proc(request: Request): Future[void] {.closure, gcsafe.},
+) {.async.} =
   var request = newFutureVar[Request]("asynchttpserver.processClient")
   request.mget().url = initUri()
   request.mget().headers = newHttpHeaders()
@@ -526,23 +572,26 @@ proc processClient(server: AsyncHttpServer, client: AsyncSocket, address: string
   lineFut.mget() = newStringOfCap(80)
 
   while not client.isClosed:
-    let retry = await processRequest(
-      server, request, client, address, lineFut, callback
-    )
+    let retry =
+      await processRequest(server, request, client, address, lineFut, callback)
     if not retry:
       client.close()
       break
 
-const
-  nimMaxDescriptorsFallback* {.intdefine.} = 16_000 ## fallback value for \
-    ## when `maxDescriptors` is not available.
-    ## This can be set on the command line during compilation
-    ## via `-d:nimMaxDescriptorsFallback=N`
+const nimMaxDescriptorsFallback* {.intdefine.} = 16_000
+  ## fallback value for \
+  ## when `maxDescriptors` is not available.
+  ## This can be set on the command line during compilation
+  ## via `-d:nimMaxDescriptorsFallback=N`
 
-proc listen*(server: AsyncHttpServer; port: Port; address = ""; domain = AF_INET) =
+proc listen*(server: AsyncHttpServer, port: Port, address = "", domain = AF_INET) =
   ## Listen to the given port and address.
   when declared(maxDescriptors):
-    server.maxFDs = try: maxDescriptors() except: nimMaxDescriptorsFallback
+    server.maxFDs =
+      try:
+        maxDescriptors()
+      except:
+        nimMaxDescriptorsFallback
   else:
     server.maxFDs = nimMaxDescriptorsFallback
   server.socket = newAsyncSocket(domain)
@@ -554,26 +603,33 @@ proc listen*(server: AsyncHttpServer; port: Port; address = ""; domain = AF_INET
   server.socket.bindAddr(port, address)
   server.socket.listen()
 
-proc shouldAcceptRequest*(server: AsyncHttpServer;
-                          assumedDescriptorsPerRequest = 5): bool {.inline.} =
+proc shouldAcceptRequest*(
+    server: AsyncHttpServer, assumedDescriptorsPerRequest = 5
+): bool {.inline.} =
   ## Returns true if the process's current number of opened file
   ## descriptors is still within the maximum limit and so it's reasonable to
   ## accept yet another request.
-  result = assumedDescriptorsPerRequest < 0 or
+  result =
+    assumedDescriptorsPerRequest < 0 or
     (activeDescriptors() + assumedDescriptorsPerRequest < server.maxFDs)
 
-proc acceptRequest*(server: AsyncHttpServer,
-            callback: proc (request: Request): Future[void] {.closure, gcsafe.}) {.async.} =
+proc acceptRequest*(
+    server: AsyncHttpServer,
+    callback: proc(request: Request): Future[void] {.closure, gcsafe.},
+) {.async.} =
   ## Accepts a single request. Write an explicit loop around this proc so that
   ## errors can be handled properly.
   var (address, client) = await server.socket.acceptAddr()
   asyncCheck processClient(server, client, address, callback)
 
-proc serve*(server: AsyncHttpServer, port: Port,
-            callback: proc (request: Request): Future[void] {.closure, gcsafe.},
-            address = "";
-            assumedDescriptorsPerRequest = -1;
-            domain = AF_INET) {.async.} =
+proc serve*(
+    server: AsyncHttpServer,
+    port: Port,
+    callback: proc(request: Request): Future[void] {.closure, gcsafe.},
+    address = "",
+    assumedDescriptorsPerRequest = -1,
+    domain = AF_INET,
+) {.async.} =
   ## Starts the process of listening for incoming HTTP connections on the
   ## specified address and port.
   ##

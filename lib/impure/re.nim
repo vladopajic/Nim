@@ -8,7 +8,10 @@
 #
 
 when defined(js):
-  {.error: "This library needs to be compiled with a c-like backend, and depends on PCRE; See jsre for JS backend.".}
+  {.
+    error:
+      "This library needs to be compiled with a c-like backend, and depends on PCRE; See jsre for JS backend."
+  .}
 
 ## .. warning:: This module is deprecated.
 ##   Use [Regex](https://github.com/nitely/nim-regex).
@@ -39,25 +42,24 @@ runnableExamples:
   doAssert not match("xabc", re"^abc$", start = 1)
     # can't match start of string since we're starting at 1
 
-import
-  std/[pcre, strutils, rtarrays]
+import std/[pcre, strutils, rtarrays]
 
 when defined(nimPreviewSlimSystem):
   import std/syncio
 
-const
-  MaxSubpatterns* = 20
-    ## defines the maximum number of subpatterns that can be captured.
-    ## This limit still exists for `replacef` and `parallelReplace`.
+const MaxSubpatterns* = 20
+  ## defines the maximum number of subpatterns that can be captured.
+  ## This limit still exists for `replacef` and `parallelReplace`.
 
 type
-  RegexFlag* = enum     ## options for regular expressions
-    reIgnoreCase = 0,   ## do caseless matching
-    reMultiLine = 1,    ## `^` and `$` match newlines within data
-    reDotAll = 2,       ## `.` matches anything including NL
-    reExtended = 3,     ## ignore whitespace and `#` comments
-    reStudy = 4         ## study the expression (may be omitted if the
-                        ## expression will be used only once)
+  RegexFlag* = enum ## options for regular expressions
+    reIgnoreCase = 0 ## do caseless matching
+    reMultiLine = 1 ## `^` and `$` match newlines within data
+    reDotAll = 2 ## `.` matches anything including NL
+    reExtended = 3 ## ignore whitespace and `#` comments
+    reStudy = 4
+      ## study the expression (may be omitted if the
+      ## expression will be used only once)
 
   RegexDesc = object
     h: ptr Pcre
@@ -74,6 +76,7 @@ when defined(gcDestructors):
       pcre.free_substring(cast[cstring](x.h))
       if not isNil(x.e):
         pcre.free_study(x.e)
+
   else:
     proc `=destroy`(x: var RegexDesc) =
       pcre.free_substring(cast[cstring](x.h))
@@ -125,7 +128,8 @@ proc re*(s: string, flags = {reStudy}): Regex =
       if hasJit == 1'i32:
         options = pcre.STUDY_JIT_COMPILE
     result.e = pcre.study(result.h, options, addr msg)
-    if not isNil(msg): raiseInvalidRegex($msg)
+    if not isNil(msg):
+      raiseInvalidRegex($msg)
 
 proc rex*(s: string, flags = {reStudy, reExtended}): Regex =
   ## Constructor for extended regular expressions.
@@ -142,28 +146,47 @@ proc bufSubstr(b: cstring, sPos, ePos: int): string {.inline.} =
   copyMem(beginStore(result, sz), unsafeAddr(b[sPos]), sz)
   endStore(result)
 
-proc matchOrFind(buf: cstring, pattern: Regex, matches: var openArray[string],
-                 start, bufSize, flags: cint): cint =
+proc matchOrFind(
+    buf: cstring,
+    pattern: Regex,
+    matches: var openArray[string],
+    start, bufSize, flags: cint,
+): cint =
   var
-    rtarray = initRtArray[cint]((matches.len+1)*3)
+    rtarray = initRtArray[cint]((matches.len + 1) * 3)
     rawMatches = rtarray.getRawData
-    res = pcre.exec(pattern.h, pattern.e, buf, bufSize, start, flags,
-      cast[ptr cint](rawMatches), (matches.len+1).cint*3)
-  if res < 0'i32: return res
-  for i in 1..int(res)-1:
+    res = pcre.exec(
+      pattern.h,
+      pattern.e,
+      buf,
+      bufSize,
+      start,
+      flags,
+      cast[ptr cint](rawMatches),
+      (matches.len + 1).cint * 3,
+    )
+  if res < 0'i32:
+    return res
+  for i in 1 .. int(res) - 1:
     var a = rawMatches[i * 2]
     var b = rawMatches[i * 2 + 1]
     if a >= 0'i32:
-      matches[i-1] = bufSubstr(buf, int(a), int(b))
-    else: matches[i-1] = ""
+      matches[i - 1] = bufSubstr(buf, int(a), int(b))
+    else:
+      matches[i - 1] = ""
   return rawMatches[1] - rawMatches[0]
 
 const MaxReBufSize* = high(cint)
   ## Maximum PCRE (API 1) buffer start/size equal to `high(cint)`, which even
   ## for 64-bit systems can be either 2`31`:sup:-1 or 2`63`:sup:-1.
 
-proc findBounds*(buf: cstring, pattern: Regex, matches: var openArray[string],
-                 start = 0, bufSize: int): tuple[first, last: int] =
+proc findBounds*(
+    buf: cstring,
+    pattern: Regex,
+    matches: var openArray[string],
+    start = 0,
+    bufSize: int,
+): tuple[first, last: int] =
   ## returns the starting position and end position of `pattern` in `buf`
   ## (where `buf` has length `bufSize` and is not necessarily `'\0'` terminated),
   ## and the captured
@@ -173,20 +196,32 @@ proc findBounds*(buf: cstring, pattern: Regex, matches: var openArray[string],
   ## Note: The memory for `matches` needs to be allocated before this function is
   ## called, otherwise it will just remain empty.
   var
-    rtarray = initRtArray[cint]((matches.len+1)*3)
+    rtarray = initRtArray[cint]((matches.len + 1) * 3)
     rawMatches = rtarray.getRawData
-    res = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, start.cint, 0'i32,
-      cast[ptr cint](rawMatches), (matches.len+1).cint*3)
-  if res < 0'i32: return (-1, 0)
-  for i in 1..int(res)-1:
+    res = pcre.exec(
+      pattern.h,
+      pattern.e,
+      buf,
+      bufSize.cint,
+      start.cint,
+      0'i32,
+      cast[ptr cint](rawMatches),
+      (matches.len + 1).cint * 3,
+    )
+  if res < 0'i32:
+    return (-1, 0)
+  for i in 1 .. int(res) - 1:
     var a = rawMatches[i * 2]
     var b = rawMatches[i * 2 + 1]
-    if a >= 0'i32: matches[i-1] = bufSubstr(buf, int(a), int(b))
-    else: matches[i-1] = ""
+    if a >= 0'i32:
+      matches[i - 1] = bufSubstr(buf, int(a), int(b))
+    else:
+      matches[i - 1] = ""
   return (rawMatches[0].int, rawMatches[1].int - 1)
 
-proc findBounds*(s: string, pattern: Regex, matches: var openArray[string],
-                 start = 0): tuple[first, last: int] {.inline.} =
+proc findBounds*(
+    s: string, pattern: Regex, matches: var openArray[string], start = 0
+): tuple[first, last: int] {.inline.} =
   ## returns the starting position and end position of `pattern` in `s`
   ## and the captured substrings in the array `matches`.
   ## If it does not match, nothing
@@ -199,12 +234,17 @@ proc findBounds*(s: string, pattern: Regex, matches: var openArray[string],
     doAssert first == 6
     doAssert last == 10
     doAssert matches[0] == "World"
-  result = findBounds(cstring(s), pattern, matches,
-      min(start, MaxReBufSize), min(s.len, MaxReBufSize))
+  result = findBounds(
+    cstring(s), pattern, matches, min(start, MaxReBufSize), min(s.len, MaxReBufSize)
+  )
 
-proc findBounds*(buf: cstring, pattern: Regex,
-                 matches: var openArray[tuple[first, last: int]],
-                 start = 0, bufSize: int): tuple[first, last: int] =
+proc findBounds*(
+    buf: cstring,
+    pattern: Regex,
+    matches: var openArray[tuple[first, last: int]],
+    start = 0,
+    bufSize: int,
+): tuple[first, last: int] =
   ## returns the starting position and end position of `pattern` in `buf`
   ## (where `buf` has length `bufSize` and is not necessarily `'\0'` terminated),
   ## and the captured substrings in the array `matches`.
@@ -213,21 +253,35 @@ proc findBounds*(buf: cstring, pattern: Regex,
   ##
   ## .. note:: The memory for `matches` needs to be allocated before this function is called, otherwise it will just remain empty.
   var
-    rtarray = initRtArray[cint]((matches.len+1)*3)
+    rtarray = initRtArray[cint]((matches.len + 1) * 3)
     rawMatches = rtarray.getRawData
-    res = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, start.cint, 0'i32,
-      cast[ptr cint](rawMatches), (matches.len+1).cint*3)
-  if res < 0'i32: return (-1, 0)
-  for i in 1..int(res)-1:
+    res = pcre.exec(
+      pattern.h,
+      pattern.e,
+      buf,
+      bufSize.cint,
+      start.cint,
+      0'i32,
+      cast[ptr cint](rawMatches),
+      (matches.len + 1).cint * 3,
+    )
+  if res < 0'i32:
+    return (-1, 0)
+  for i in 1 .. int(res) - 1:
     var a = rawMatches[i * 2]
     var b = rawMatches[i * 2 + 1]
-    if a >= 0'i32: matches[i-1] = (int(a), int(b)-1)
-    else: matches[i-1] = (-1,0)
+    if a >= 0'i32:
+      matches[i - 1] = (int(a), int(b) - 1)
+    else:
+      matches[i - 1] = (-1, 0)
   return (rawMatches[0].int, rawMatches[1].int - 1)
 
-proc findBounds*(s: string, pattern: Regex,
-                 matches: var openArray[tuple[first, last: int]],
-                 start = 0): tuple[first, last: int] {.inline.} =
+proc findBounds*(
+    s: string,
+    pattern: Regex,
+    matches: var openArray[tuple[first, last: int]],
+    start = 0,
+): tuple[first, last: int] {.inline.} =
   ## returns the starting position and end position of `pattern` in `s`
   ## and the captured substrings in the array `matches`.
   ## If it does not match, nothing is written into `matches` and
@@ -240,65 +294,101 @@ proc findBounds*(s: string, pattern: Regex,
     doAssert first == 0
     doAssert last == 4
     doAssert matches[0] == (0, 4)
-  result = findBounds(cstring(s), pattern, matches,
-      min(start, MaxReBufSize), min(s.len, MaxReBufSize))
+  result = findBounds(
+    cstring(s), pattern, matches, min(start, MaxReBufSize), min(s.len, MaxReBufSize)
+  )
 
-proc findBoundsImpl(buf: cstring, pattern: Regex,
-                    start = 0, bufSize = 0, flags = 0): tuple[first, last: int] =
+proc findBoundsImpl(
+    buf: cstring, pattern: Regex, start = 0, bufSize = 0, flags = 0
+): tuple[first, last: int] =
   var rtarray = initRtArray[cint](3)
   let rawMatches = rtarray.getRawData
-  let res = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, start.cint, flags.int32,
-                cast[ptr cint](rawMatches), 3)
+  let res = pcre.exec(
+    pattern.h,
+    pattern.e,
+    buf,
+    bufSize.cint,
+    start.cint,
+    flags.int32,
+    cast[ptr cint](rawMatches),
+    3,
+  )
 
   if res < 0'i32:
     result = (-1, 0)
   else:
-    result = (int(rawMatches[0]), int(rawMatches[1]-1))
+    result = (int(rawMatches[0]), int(rawMatches[1] - 1))
 
-proc findBounds*(buf: cstring, pattern: Regex,
-                 start = 0, bufSize: int): tuple[first, last: int] =
+proc findBounds*(
+    buf: cstring, pattern: Regex, start = 0, bufSize: int
+): tuple[first, last: int] =
   ## returns the `first` and `last` position of `pattern` in `buf`,
   ## where `buf` has length `bufSize` (not necessarily `'\0'` terminated).
   ## If it does not match, `(-1,0)` is returned.
   var
     rtarray = initRtArray[cint](3)
     rawMatches = rtarray.getRawData
-    res = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, start.cint, 0'i32,
-      cast[ptr cint](rawMatches), 3)
-  if res < 0'i32: return (int(res), 0)
-  return (int(rawMatches[0]), int(rawMatches[1]-1))
+    res = pcre.exec(
+      pattern.h,
+      pattern.e,
+      buf,
+      bufSize.cint,
+      start.cint,
+      0'i32,
+      cast[ptr cint](rawMatches),
+      3,
+    )
+  if res < 0'i32:
+    return (int(res), 0)
+  return (int(rawMatches[0]), int(rawMatches[1] - 1))
 
-proc findBounds*(s: string, pattern: Regex,
-                 start = 0): tuple[first, last: int] {.inline.} =
+proc findBounds*(
+    s: string, pattern: Regex, start = 0
+): tuple[first, last: int] {.inline.} =
   ## returns the `first` and `last` position of `pattern` in `s`.
   ## If it does not match, `(-1,0)` is returned.
   ##
   ## Note: there is a speed improvement if the matches do not need to be captured.
   runnableExamples:
-    assert findBounds("01234abc89", re"abc") == (5,7)
-  result = findBounds(cstring(s), pattern,
-      min(start, MaxReBufSize), min(s.len, MaxReBufSize))
+    assert findBounds("01234abc89", re"abc") == (5, 7)
+  result =
+    findBounds(cstring(s), pattern, min(start, MaxReBufSize), min(s.len, MaxReBufSize))
 
 proc matchOrFind(buf: cstring, pattern: Regex, start, bufSize: int, flags: cint): cint =
   var
     rtarray = initRtArray[cint](3)
     rawMatches = rtarray.getRawData
-  result = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, start.cint, flags,
-                    cast[ptr cint](rawMatches), 3)
+  result = pcre.exec(
+    pattern.h,
+    pattern.e,
+    buf,
+    bufSize.cint,
+    start.cint,
+    flags,
+    cast[ptr cint](rawMatches),
+    3,
+  )
   if result >= 0'i32:
     result = rawMatches[1] - rawMatches[0]
 
-proc matchLen*(s: string, pattern: Regex, matches: var openArray[string],
-              start = 0): int {.inline.} =
+proc matchLen*(
+    s: string, pattern: Regex, matches: var openArray[string], start = 0
+): int {.inline.} =
   ## the same as `match`, but it returns the length of the match,
   ## if there is no match, `-1` is returned. Note that a match length
   ## of zero can happen.
   ##
   ## .. note:: The memory for `matches` needs to be allocated before this function is called, otherwise it will just remain empty.
-  result = matchOrFind(cstring(s), pattern, matches, start.cint, s.len.cint, pcre.ANCHORED)
+  result =
+    matchOrFind(cstring(s), pattern, matches, start.cint, s.len.cint, pcre.ANCHORED)
 
-proc matchLen*(buf: cstring, pattern: Regex, matches: var openArray[string],
-              start = 0, bufSize: int): int {.inline.} =
+proc matchLen*(
+    buf: cstring,
+    pattern: Regex,
+    matches: var openArray[string],
+    start = 0,
+    bufSize: int,
+): int {.inline.} =
   ## the same as `match`, but it returns the length of the match,
   ## if there is no match, `-1` is returned. Note that a match length
   ## of zero can happen.
@@ -327,8 +417,9 @@ proc match*(s: string, pattern: Regex, start = 0): bool {.inline.} =
   ## returns `true` if `s[start..]` matches the `pattern`.
   result = matchLen(cstring(s), pattern, start, s.len) != -1
 
-proc match*(s: string, pattern: Regex, matches: var openArray[string],
-           start = 0): bool {.inline.} =
+proc match*(
+    s: string, pattern: Regex, matches: var openArray[string], start = 0
+): bool {.inline.} =
   ## returns `true` if `s[start..]` matches the `pattern` and
   ## the captured substrings in the array `matches`. If it does not
   ## match, nothing is written into `matches` and `false` is
@@ -342,8 +433,13 @@ proc match*(s: string, pattern: Regex, matches: var openArray[string],
       doAssert toSeq(matches) == @["d", "g"]
   result = matchLen(cstring(s), pattern, matches, start, s.len) != -1
 
-proc match*(buf: cstring, pattern: Regex, matches: var openArray[string],
-           start = 0, bufSize: int): bool {.inline.} =
+proc match*(
+    buf: cstring,
+    pattern: Regex,
+    matches: var openArray[string],
+    start = 0,
+    bufSize: int,
+): bool {.inline.} =
   ## returns `true` if `buf[start..<bufSize]` matches the `pattern` and
   ## the captured substrings in the array `matches`. If it does not
   ## match, nothing is written into `matches` and `false` is
@@ -353,8 +449,13 @@ proc match*(buf: cstring, pattern: Regex, matches: var openArray[string],
   ## .. note:: The memory for `matches` needs to be allocated before this function is called, otherwise it will just remain empty.
   result = matchLen(buf, pattern, matches, start, bufSize) != -1
 
-proc find*(buf: cstring, pattern: Regex, matches: var openArray[string],
-           start = 0, bufSize: int): int =
+proc find*(
+    buf: cstring,
+    pattern: Regex,
+    matches: var openArray[string],
+    start = 0,
+    bufSize: int,
+): int =
   ## returns the starting position of `pattern` in `buf` and the captured
   ## substrings in the array `matches`. If it does not match, nothing
   ## is written into `matches` and `-1` is returned.
@@ -362,20 +463,32 @@ proc find*(buf: cstring, pattern: Regex, matches: var openArray[string],
   ##
   ## .. note:: The memory for `matches` needs to be allocated before this function is called, otherwise it will just remain empty.
   var
-    rtarray = initRtArray[cint]((matches.len+1)*3)
+    rtarray = initRtArray[cint]((matches.len + 1) * 3)
     rawMatches = rtarray.getRawData
-    res = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, start.cint, 0'i32,
-      cast[ptr cint](rawMatches), (matches.len+1).cint*3)
-  if res < 0'i32: return res
-  for i in 1..int(res)-1:
+    res = pcre.exec(
+      pattern.h,
+      pattern.e,
+      buf,
+      bufSize.cint,
+      start.cint,
+      0'i32,
+      cast[ptr cint](rawMatches),
+      (matches.len + 1).cint * 3,
+    )
+  if res < 0'i32:
+    return res
+  for i in 1 .. int(res) - 1:
     var a = rawMatches[i * 2]
     var b = rawMatches[i * 2 + 1]
-    if a >= 0'i32: matches[i-1] = bufSubstr(buf, int(a), int(b))
-    else: matches[i-1] = ""
+    if a >= 0'i32:
+      matches[i - 1] = bufSubstr(buf, int(a), int(b))
+    else:
+      matches[i - 1] = ""
   return rawMatches[0]
 
-proc find*(s: string, pattern: Regex, matches: var openArray[string],
-           start = 0): int {.inline.} =
+proc find*(
+    s: string, pattern: Regex, matches: var openArray[string], start = 0
+): int {.inline.} =
   ## returns the starting position of `pattern` in `s` and the captured
   ## substrings in the array `matches`. If it does not match, nothing
   ## is written into `matches` and `-1` is returned.
@@ -390,9 +503,18 @@ proc find*(buf: cstring, pattern: Regex, start = 0, bufSize: int): int =
   var
     rtarray = initRtArray[cint](3)
     rawMatches = rtarray.getRawData
-    res = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, start.cint, 0'i32,
-      cast[ptr cint](rawMatches), 3)
-  if res < 0'i32: return res
+    res = pcre.exec(
+      pattern.h,
+      pattern.e,
+      buf,
+      bufSize.cint,
+      start.cint,
+      0'i32,
+      cast[ptr cint](rawMatches),
+      3,
+    )
+  if res < 0'i32:
+    return res
   return rawMatches[0]
 
 proc find*(s: string, pattern: Regex, start = 0): int {.inline.} =
@@ -418,13 +540,16 @@ iterator findAll*(s: string, pattern: Regex, start = 0): string =
     rtarray = initRtArray[cint](3)
     rawMatches = rtarray.getRawData
   while true:
-    let res = pcre.exec(pattern.h, pattern.e, s, len(s).cint, i, 0'i32,
-      cast[ptr cint](rawMatches), 3)
-    if res < 0'i32: break
+    let res = pcre.exec(
+      pattern.h, pattern.e, s, len(s).cint, i, 0'i32, cast[ptr cint](rawMatches), 3
+    )
+    if res < 0'i32:
+      break
     let a = rawMatches[0]
     let b = rawMatches[1]
-    if a == b and a == i: break
-    yield substr(s, int(a), int(b)-1)
+    if a == b and a == i:
+      break
+    yield substr(s, int(a), int(b) - 1)
     i = b
 
 iterator findAll*(buf: cstring, pattern: Regex, start = 0, bufSize: int): string =
@@ -437,14 +562,17 @@ iterator findAll*(buf: cstring, pattern: Regex, start = 0, bufSize: int): string
     rtarray = initRtArray[cint](3)
     rawMatches = rtarray.getRawData
   while true:
-    let res = pcre.exec(pattern.h, pattern.e, buf, bufSize.cint, i, 0'i32,
-      cast[ptr cint](rawMatches), 3)
-    if res < 0'i32: break
+    let res = pcre.exec(
+      pattern.h, pattern.e, buf, bufSize.cint, i, 0'i32, cast[ptr cint](rawMatches), 3
+    )
+    if res < 0'i32:
+      break
     let a = rawMatches[0]
     let b = rawMatches[1]
-    if a == b and a == i: break
+    if a == b and a == i:
+      break
     var str = ""
-    copyMem(beginStore(str, b-a), unsafeAddr(buf[a]), b-a)
+    copyMem(beginStore(str, b - a), unsafeAddr(buf[a]), b - a)
     endStore(str)
     yield str
     i = b
@@ -453,9 +581,10 @@ proc findAll*(s: string, pattern: Regex, start = 0): seq[string] {.inline.} =
   ## returns all matching `substrings` of `s` that match `pattern`.
   ## If it does not match, `@[]` is returned.
   result = @[]
-  for x in findAll(s, pattern, start): result.add x
+  for x in findAll(s, pattern, start):
+    result.add x
 
-template `=~` *(s: string, pattern: Regex): untyped =
+template `=~`*(s: string, pattern: Regex): untyped =
   ## This calls `match` with an implicit declared `matches` array that
   ## can be used in the scope of the `=~` call:
   runnableExamples:
@@ -465,13 +594,16 @@ template `=~` *(s: string, pattern: Regex): untyped =
       elif line =~ re"\s*(\#.*)": # matches a comment
         # note that the implicit `matches` array is different from 1st branch
         result = $(matches[0],)
-      else: raiseAssert "unreachable"
+      else:
+        raiseAssert "unreachable"
       doAssert not declared(matches)
+
     doAssert parse("NAME = LENA") == """("NAME", "LENA")"""
     doAssert parse("   # comment ... ") == """("# comment ... ",)"""
   bind MaxSubpatterns
   when not declaredInScope(matches):
-    var matches {.inject.}: array[MaxSubpatterns, string] = default(array[MaxSubpatterns, string])
+    var matches {.inject.}: array[MaxSubpatterns, string] =
+      default(array[MaxSubpatterns, string])
   match(s, pattern, matches)
 
 # ------------------------- more string handling ------------------------------
@@ -480,8 +612,9 @@ proc contains*(s: string, pattern: Regex, start = 0): bool {.inline.} =
   ## same as `find(s, pattern, start) >= 0`
   return find(s, pattern, start) >= 0
 
-proc contains*(s: string, pattern: Regex, matches: var openArray[string],
-              start = 0): bool {.inline.} =
+proc contains*(
+    s: string, pattern: Regex, matches: var openArray[string], start = 0
+): bool {.inline.} =
   ## same as `find(s, pattern, matches, start) >= 0`
   ##
   ## .. note:: The memory for `matches` needs to be allocated before this function is called, otherwise it will just remain empty.
@@ -493,8 +626,9 @@ proc startsWith*(s: string, prefix: Regex): bool {.inline.} =
 
 proc endsWith*(s: string, suffix: Regex): bool {.inline.} =
   ## returns true if `s` ends with the pattern `suffix`
-  for i in 0 .. s.len-1:
-    if matchLen(s, suffix, i) == s.len - i: return true
+  for i in 0 .. s.len - 1:
+    if matchLen(s, suffix, i) == s.len - i:
+      return true
 
 proc replace*(s: string, sub: Regex, by = ""): string =
   ## Replaces `sub` in `s` by the string `by`. Captures cannot be
@@ -508,8 +642,9 @@ proc replace*(s: string, sub: Regex, by = ""): string =
   while prev < s.len:
     var match = findBoundsImpl(s.cstring, sub, prev, s.len, flags)
     flags = 0
-    if match.first < 0: break
-    add(result, substr(s, prev, match.first-1))
+    if match.first < 0:
+      break
+    add(result, substr(s, prev, match.first - 1))
     add(result, by)
     if match.first > match.last:
       # 0-len match
@@ -528,15 +663,18 @@ proc replacef*(s: string, sub: Regex, by: string): string =
   var prev = 0
   while prev < s.len:
     var match = findBounds(s, sub, caps, prev)
-    if match.first < 0: break
-    add(result, substr(s, prev, match.first-1))
+    if match.first < 0:
+      break
+    add(result, substr(s, prev, match.first - 1))
     addf(result, by, caps)
-    if match.last + 1 == prev: break
+    if match.last + 1 == prev:
+      break
     prev = match.last + 1
   add(result, substr(s, prev))
 
-proc multiReplace*(s: string, subs: openArray[
-                   tuple[pattern: Regex, repl: string]]): string =
+proc multiReplace*(
+    s: string, subs: openArray[tuple[pattern: Regex, repl: string]]
+): string =
   ## Returns a modified copy of `s` with the substitutions in `subs`
   ## applied in parallel.
   result = ""
@@ -544,7 +682,7 @@ proc multiReplace*(s: string, subs: openArray[
   var caps: array[MaxSubpatterns, string]
   while i < s.len:
     block searchSubs:
-      for j in 0..high(subs):
+      for j in 0 .. high(subs):
         var x = matchLen(s, subs[j][0], caps, i)
         if x > 0:
           addf(result, subs[j][1], caps)
@@ -555,15 +693,16 @@ proc multiReplace*(s: string, subs: openArray[
   # copy the rest:
   add(result, substr(s, i))
 
-proc transformFile*(infile, outfile: string,
-                    subs: openArray[tuple[pattern: Regex, repl: string]]) =
+proc transformFile*(
+    infile, outfile: string, subs: openArray[tuple[pattern: Regex, repl: string]]
+) =
   ## reads in the file `infile`, performs a parallel replacement (calls
   ## `parallelReplace`) and writes back to `outfile`. Raises `IOError` if an
   ## error occurs. This is supposed to be used for quick scripting.
   var x = readFile(infile)
   writeFile(outfile, x.multiReplace(subs))
 
-iterator split*(s: string, sep: Regex; maxsplit = -1): string =
+iterator split*(s: string, sep: Regex, maxsplit = -1): string =
   ## Splits the string `s` into substrings.
   ##
   ## Substrings are separated by the regular expression `sep`
@@ -590,9 +729,11 @@ iterator split*(s: string, sep: Regex; maxsplit = -1): string =
         sepLen = x
         break
       inc(last)
-    if splits == 0: last = len(s)
-    yield substr(s, first, last-1)
-    if splits == 0: break
+    if splits == 0:
+      last = len(s)
+    yield substr(s, first, last - 1)
+    if splits == 0:
+      break
     dec(splits)
     inc(last, sepLen)
 
@@ -601,7 +742,8 @@ proc split*(s: string, sep: Regex, maxsplit = -1): seq[string] {.inline.} =
   ##
   ## The portion matched by `sep` is not returned.
   result = @[]
-  for x in split(s, sep, maxsplit): result.add x
+  for x in split(s, sep, maxsplit):
+    result.add x
 
 proc escapeRe*(s: string): string =
   ## escapes `s` so that it is matched verbatim when used as a regular
@@ -609,7 +751,7 @@ proc escapeRe*(s: string): string =
   result = ""
   for c in items(s):
     case c
-    of 'a'..'z', 'A'..'Z', '0'..'9', '_':
+    of 'a' .. 'z', 'A' .. 'Z', '0' .. '9', '_':
       result.add(c)
     else:
       result.add("\\x")

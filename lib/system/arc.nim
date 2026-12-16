@@ -20,30 +20,31 @@ when defined(gcOrc) or defined(gcYrc):
   const
     rcIncrement = 0b10000 # so that lowest 4 bits are not touched
     rcMask = 0b1111
-    rcShift = 4      # shift by rcShift to get the reference counter
-
+    rcShift = 4 # shift by rcShift to get the reference counter
 else:
   const
     rcIncrement = 0b1000 # so that lowest 3 bits are not touched
     rcMask = 0b111
-    rcShift = 3      # shift by rcShift to get the reference counter
+    rcShift = 3 # shift by rcShift to get the reference counter
 
-const
-  orcLeakDetector = defined(nimOrcLeakDetector)
+const orcLeakDetector = defined(nimOrcLeakDetector)
 
 type
   RefHeader = object
-    rc: int # the object header is now a single RC field.
-            # we could remove it in non-debug builds for the 'owned ref'
-            # design but this seems unwise.
+    rc: int
+      # the object header is now a single RC field.
+      # we could remove it in non-debug builds for the 'owned ref'
+      # design but this seems unwise.
     when defined(gcYrc):
-      rootIdx: int64 # the collector's claim word: collection tag or epoch
-                     # stamp packed with the dense capture index. Explicitly
-                     # 64 bit so that 32-bit targets run the same concurrent
-                     # claim and epoch-stamp algorithms
+      rootIdx: int64
+        # the collector's claim word: collection tag or epoch
+        # stamp packed with the dense capture index. Explicitly
+        # 64 bit so that 32-bit targets run the same concurrent
+        # claim and epoch-stamp algorithms
     elif defined(gcOrc):
-      rootIdx: int # thanks to this we can delete potential cycle roots
-                   # in O(1) without doubly linked lists
+      rootIdx: int
+        # thanks to this we can delete potential cycle roots
+        # in O(1) without doubly linked lists
     when defined(nimArcDebug) or defined(nimArcIds):
       refId: int
     when (defined(gcOrc) or defined(gcYrc)) and orcLeakDetector:
@@ -64,8 +65,7 @@ template setFrameInfo(c: Cell) =
 template head(p: pointer): Cell =
   cast[Cell](cast[int](p) -% sizeof(RefHeader))
 
-const
-  traceCollector = defined(traceArc)
+const traceCollector = defined(traceArc)
 
 when defined(nimArcDebug):
   include cellsets
@@ -82,15 +82,20 @@ elif defined(nimArcIds):
 when (defined(gcAtomicArc) or defined(gcYrc)) and hasThreadSupport:
   template decrement(cell: Cell): untyped =
     discard atomicDec(cell.rc, rcIncrement)
+
   template increment(cell: Cell): untyped =
     discard atomicInc(cell.rc, rcIncrement)
+
   template count(x: Cell): untyped =
     atomicLoadN(x.rc.addr, ATOMIC_ACQUIRE) shr rcShift
+
 else:
   template decrement(cell: Cell): untyped =
     cell.rc = cell.rc -% rcIncrement
+
   template increment(cell: Cell): untyped =
     cell.rc = cell.rc +% rcIncrement
+
   template count(x: Cell): untyped =
     x.rc shr rcShift
 
@@ -100,9 +105,9 @@ when not defined(nimHasQuirky):
 # Forward declarations for native allocator alignment (implemented in alloc.nim).
 # rawAlloc's contract: result + sizeof(FreeCell) is alignment-aligned.
 # For ORC/YRC, sizeof(FreeCell) == sizeof(RefHeader).
-const useNativeAlignedAlloc = (defined(gcOrc) or defined(gcYrc)) and
-  not defined(useMalloc) and not defined(nimscript) and
-  not defined(nimdoc) and not defined(useNimRtl)
+const useNativeAlignedAlloc =
+  (defined(gcOrc) or defined(gcYrc)) and not defined(useMalloc) and
+  not defined(nimscript) and not defined(nimdoc) and not defined(useNimRtl)
 
 when useNativeAlignedAlloc:
   proc nimAlignedAlloc0(size: Natural, alignment: int): pointer {.gcsafe, raises: [].}
@@ -186,7 +191,8 @@ when not (defined(gcOrc) or defined(gcYrc)) or defined(nimThinout):
     # as we cannot destroy the object reliably if it's an object of unknown
     # compile-time type.
     dest[] = src
-    if src != nil: nimIncRef src
+    if src != nil:
+      nimIncRef src
 
 when not defined(nimscript) and defined(nimArcDebug):
   proc deallocatedRefId*(p: pointer): int =
@@ -208,7 +214,8 @@ proc nimRawDispose(p: pointer, alignment: int) {.compilerRtl.} =
         rawQuit 1
     when defined(nimArcDebug):
       # we do NOT really free the memory here in order to reliably detect use-after-frees
-      if freedCells.data == nil: init(freedCells)
+      if freedCells.data == nil:
+        init(freedCells)
       freedCells.incl head(p)
     else:
       when useNativeAlignedAlloc:
@@ -217,7 +224,9 @@ proc nimRawDispose(p: pointer, alignment: int) {.compilerRtl.} =
         let hdrSize = align(sizeof(RefHeader), alignment)
         alignedDealloc(p -! hdrSize, alignment)
 
-template `=dispose`*[T](x: owned(ref T)) = nimRawDispose(cast[pointer](x), T.alignOf)
+template `=dispose`*[T](x: owned(ref T)) =
+  nimRawDispose(cast[pointer](x), T.alignOf)
+
 #proc dispose*(x: pointer) = nimRawDispose(x)
 
 proc nimDestroyAndDispose(p: pointer) {.compilerRtl, quirky, raises: [].} =
@@ -239,8 +248,7 @@ elif defined(gcOrc):
   when defined(nimThinout):
     include cyclebreaker
   else:
-    include orc
-    #include cyclecollector
+    include orc #include cyclecollector
 
 proc nimDecRefIsLast(p: pointer): bool {.compilerRtl, inl.} =
   result = false
@@ -344,26 +352,44 @@ proc GC_unref*[T](x: ref T) =
 
 proc GC_ref*[T](x: ref T) =
   ## New runtime only supports this operation for 'ref T'.
-  if x != nil: nimIncRef(cast[pointer](x))
+  if x != nil:
+    nimIncRef(cast[pointer](x))
 
 when not (defined(gcOrc) or defined(gcYrc)):
-  template GC_fullCollect* =
+  template GC_fullCollect*() =
     ## Forces a full garbage collection pass. With `--mm:arc` a nop.
     discard
 
 when not hasThreadSupport:
-  template setupForeignThreadGc* = discard
-  template tearDownForeignThreadGc* = discard
-elif emulatedThreadVars:
-  template setupForeignThreadGc* =
-    {.error: "setupForeignThreadGc is available only when ``--threads:on`` and ``--tlsEmulation:off`` are used".}
-  template tearDownForeignThreadGc* =
-    {.error: "tearDownForeignThreadGc is available only when ``--threads:on`` and ``--tlsEmulation:off`` are used".}
-elif not usesThreadLocalAllocator:
-  template setupForeignThreadGc* = discard
-  template tearDownForeignThreadGc* = discard
+  template setupForeignThreadGc*() =
+    discard
 
-proc isObjDisplayCheck(source: PNimTypeV2, targetDepth: int16, token: uint32): bool {.compilerRtl, inl.} =
+  template tearDownForeignThreadGc*() =
+    discard
+
+elif emulatedThreadVars:
+  template setupForeignThreadGc*() =
+    {.
+      error:
+        "setupForeignThreadGc is available only when ``--threads:on`` and ``--tlsEmulation:off`` are used"
+    .}
+
+  template tearDownForeignThreadGc*() =
+    {.
+      error:
+        "tearDownForeignThreadGc is available only when ``--threads:on`` and ``--tlsEmulation:off`` are used"
+    .}
+
+elif not usesThreadLocalAllocator:
+  template setupForeignThreadGc*() =
+    discard
+
+  template tearDownForeignThreadGc*() =
+    discard
+
+proc isObjDisplayCheck(
+    source: PNimTypeV2, targetDepth: int16, token: uint32
+): bool {.compilerRtl, inl.} =
   result = targetDepth <= source.depth and source.display[targetDepth] == token
 
 proc isObjAsgnSlicing(source, dest: PNimTypeV2): bool {.compilerRtl, inl.} =
@@ -381,8 +407,7 @@ proc raiseObjectAssignmentError() {.compilerproc, noinline.} =
   sysFatal(ObjectAssignmentDefect, "invalid object assignment")
 
 when defined(gcDestructors):
-  proc nimGetVTable(p: pointer, index: int): pointer
-        {.compilerRtl, inl, raises: [].} =
+  proc nimGetVTable(p: pointer, index: int): pointer {.compilerRtl, inl, raises: [].} =
     result = cast[ptr PNimTypeV2](p).vTable[index]
 
 {.pop.} # raises: []

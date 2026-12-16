@@ -19,13 +19,17 @@ when hostOS == "standalone":
   proc nimPanic(msg: string) {.importc: "nimPanic", noreturn.}
   proc nimRawoutput(msg: string) {.importc: "nimRawoutput".}
 
-  proc sysFatal(exceptn: typedesc[Defect], message: string) {.inline, noreturn, raises: [], tags: [].} =
+  proc sysFatal(
+      exceptn: typedesc[Defect], message: string
+  ) {.inline, noreturn, raises: [], tags: [].} =
     {.cast(noSideEffect).}:
       {.cast(raises: []).}:
         {.cast(tags: []).}:
           nimPanic(message)
 
-  proc sysFatal(exceptn: typedesc[Defect], message, arg: string) {.inline, noreturn, raises: [], tags: [].} =
+  proc sysFatal(
+      exceptn: typedesc[Defect], message, arg: string
+  ) {.inline, noreturn, raises: [], tags: [].} =
     {.cast(noSideEffect).}:
       {.cast(raises: []).}:
         {.cast(tags: []).}:
@@ -56,7 +60,6 @@ elif quirkyExceptions and not defined(nimscript):
 
   func sysFatal(exceptn: typedesc[Defect], message: string) {.inline, noreturn.} =
     sysFatal(exceptn, message, "")
-
 else:
   func sysFatal(exceptn: typedesc[Defect], message: string) {.inline, noreturn.} =
     raise (ref exceptn)(msg: message)

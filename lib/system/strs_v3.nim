@@ -10,28 +10,37 @@
 ## Small String Optimization (SSO) implementation used by Nim's core.
 
 const
-  AlwaysAvail = sizeof(uint) - 1  # inline chars that fit in the `bytes` field alongside slen
-  PayloadSize = AlwaysAvail + sizeof(pointer) - 1  # -1 reserves the last byte for '\0'
-  HeapSlen   = 255  # slen sentinel: heap-allocated long string; capImpl = raw capacity
-  StaticSlen = 254  # slen sentinel: static/literal long string; capImpl = 0, never freed
-  LongStringDataOffset = 3 * sizeof(int)  # byte offset of LongString.data from struct start
+  AlwaysAvail = sizeof(uint) - 1
+    # inline chars that fit in the `bytes` field alongside slen
+  PayloadSize = AlwaysAvail + sizeof(pointer) - 1 # -1 reserves the last byte for '\0'
+  HeapSlen = 255 # slen sentinel: heap-allocated long string; capImpl = raw capacity
+  StaticSlen = 254 # slen sentinel: static/literal long string; capImpl = 0, never freed
+  LongStringDataOffset = 3 * sizeof(int)
+    # byte offset of LongString.data from struct start
 
 when false:
-  proc atomicAddFetch(p: var int; v: int): int {.importc: "__sync_add_and_fetch", nodecl.}
-  proc atomicSubFetch(p: var int; v: int): int {.importc: "__sync_sub_and_fetch", nodecl.}
+  proc atomicAddFetch(
+    p: var int, v: int
+  ): int {.importc: "__sync_add_and_fetch", nodecl.}
+
+  proc atomicSubFetch(
+    p: var int, v: int
+  ): int {.importc: "__sync_sub_and_fetch", nodecl.}
+
 else:
-  proc atomicAddFetch(p: var int; v: int): int {.inline.} =
+  proc atomicAddFetch(p: var int, v: int): int {.inline.} =
     result = p + v
     p = result
-  proc atomicSubFetch(p: var int; v: int): int {.inline.} =
+
+  proc atomicSubFetch(p: var int, v: int): int {.inline.} =
     result = p - v
     p = result
 
 type
   LongString {.core.} = object
     fullLen: int
-    rc: int       # atomic reference count; 1 = unique owner
-    capImpl: int  # raw capacity; 0 for static literals (never freed, slen = StaticSlen)
+    rc: int # atomic reference count; 1 = unique owner
+    capImpl: int # raw capacity; 0 for static literals (never freed, slen = StaticSlen)
     data: UncheckedArray[char]
 
   SmallString {.core.} = object
@@ -48,6 +57,7 @@ when sizeof(uint) == 8:
   proc ctzImpl(x: uint): int {.inline.} =
     proc ctz64(x: uint64): int32 {.importc: "__builtin_ctzll", nodecl, noSideEffect.}
     int(ctz64(uint64(x)))
+
 else:
   proc bswap(x: uint): uint {.importc: "__builtin_bswap32", nodecl, noSideEffect.}
   proc ctzImpl(x: uint): int {.inline.} =
@@ -76,7 +86,7 @@ template ssLenOf(bytes: uint): int =
   else:
     int(bytes shr (8 * (sizeof(uint) - 1)))
 
-proc cmpShortInline(abytes, bbytes: uint; aslen, bslen: int): int {.inline.} =
+proc cmpShortInline(abytes, bbytes: uint, aslen, bslen: int): int {.inline.} =
   let minLen = min(aslen, bslen)
   if minLen > 0:
     when system.cpuEndian == littleEndian:
@@ -86,13 +96,16 @@ proc cmpShortInline(abytes, bbytes: uint; aslen, bslen: int): int {.inline.} =
         let byteShift = (ctzImpl(diff) shr 3) * 8 + 8
         let ac = (abytes shr byteShift) and 0xFF'u
         let bc = (bbytes shr byteShift) and 0xFF'u
-        if ac < bc: return -1
+        if ac < bc:
+          return -1
         return 1
     else:
       let aw = swarKey(abytes)
       let bw = swarKey(bbytes)
-      if aw < bw: return -1
-      if aw > bw: return 1
+      if aw < bw:
+        return -1
+      if aw > bw:
+        return 1
   aslen - bslen
 
 template ssLen(s: SmallString): int =
@@ -102,7 +115,7 @@ template ssLen(s: SmallString): int =
   ## of slen across char-write loops (e.g. nimAddCharV1).
   int(cast[ptr byte](unsafeAddr s.bytes)[])
 
-template setSSLen(s: var SmallString; v: int) =
+template setSSLen(s: var SmallString, v: int) =
   # Single byte store — equivalent to old `s.slen = byte(v)`.
   # Accessing a uint via byte* is legal in C (char-pointer aliasing exemption).
   cast[ptr byte](addr s.bytes)[] = cast[byte](v)
@@ -127,10 +140,14 @@ proc longSize(cap: int): int {.inline.} =
 
 proc resize(old: int): int {.inline.} =
   ## Capacity growth factor shared with seqs_v2.nim.
-  if old <= 0: result = 4
-  elif old <= high(int16): result = old * 2
-  elif old > high(int) - old div 2: result = high(int) # saturate; the size check reports it
-  else: result = old div 2 + old
+  if old <= 0:
+    result = 4
+  elif old <= high(int16):
+    result = old * 2
+  elif old > high(int) - old div 2:
+    result = high(int) # saturate; the size check reports it
+  else:
+    result = old div 2 + old
 
 # No Nim lifecycle hooks: the compiler calls the compilerRtl procs directly
 # for tyString variables (nimDestroyStrV1, nimAsgnStrV2).
@@ -140,28 +157,32 @@ proc nimDestroyStrV1(s: SmallString) {.compilerRtl, inline.} =
     if atomicSubFetch(s.more.rc, 1) == 0:
       dealloc(s.more)
 
-proc ensureUniqueLong(s: var SmallString; oldLen, newLen: int) =
+proc ensureUniqueLong(s: var SmallString, oldLen, newLen: int) =
   # Ensure s.more is a unique (rc=1) heap block with capacity >= newLen, preserving existing data.
   # s must already be a long string (slen >= StaticSlen) on entry.
   # After return, slen == HeapSlen (s is heap-owned).
   let isHeap = ssLen(s) == HeapSlen
-  let cap = if isHeap: s.more.capImpl else: 0  # static literals have capImpl=0
+  let cap = if isHeap: s.more.capImpl else: 0 # static literals have capImpl=0
   if isHeap and s.more.rc == 1 and newLen <= cap:
     s.more.fullLen = newLen
   else:
     # Only grow capacity when actually needed; pure COW copies (newLen <= cap)
     # preserve the existing capacity to avoid exponential growth via repeated COW.
-    let newCap = if newLen > cap: max(newLen, resize(cap)) else: cap
+    let newCap =
+      if newLen > cap:
+        max(newLen, resize(cap))
+      else:
+        cap
     let p = cast[ptr LongString](alloc(longSize(newCap)))
     p.rc = 1
     p.fullLen = newLen
     p.capImpl = newCap
     let old = s.more
-    copyMem(addr p.data[0], addr old.data[0], oldLen + 1)  # +1 preserves the '\0'
+    copyMem(addr p.data[0], addr old.data[0], oldLen + 1) # +1 preserves the '\0'
     if isHeap and atomicSubFetch(old.rc, 1) == 0:
       dealloc(old)
     s.more = p
-    setSSLen(s, HeapSlen)  # mark as heap-owned (also handles static→heap promotion)
+    setSSLen(s, HeapSlen) # mark as heap-owned (also handles static→heap promotion)
 
 proc len(s: SmallString): int {.inline.} =
   result = ssLen(s)
@@ -175,7 +196,7 @@ template guts(s: SmallString): (int, ptr UncheckedArray[char]) =
   else:
     (slen, inlinePtr(s))
 
-proc nimStrAtV3*(s: var SmallString; i: int): char {.compilerproc, inline.} =
+proc nimStrAtV3*(s: var SmallString, i: int): char {.compilerproc, inline.} =
   if ssLen(s) <= PayloadSize:
     # short/medium: data is in the inline bytes overlay
     result = inlinePtr(s)[i]
@@ -183,7 +204,7 @@ proc nimStrAtV3*(s: var SmallString; i: int): char {.compilerproc, inline.} =
     # long: always use heap data (completeStore keeps more.data canonical)
     result = s.more.data[i]
 
-proc nimStrPutV3*(s: var SmallString; i: int; c: char) {.compilerproc, inline.} =
+proc nimStrPutV3*(s: var SmallString, i: int, c: char) {.compilerproc, inline.} =
   let slen = ssLen(s)
   if slen <= PayloadSize:
     # unchecked: when i >= 7 we store into the `more` overlay
@@ -192,17 +213,19 @@ proc nimStrPutV3*(s: var SmallString; i: int; c: char) {.compilerproc, inline.} 
     # caller is responsible. Writing '\0' here would break content. No action needed.
   else:
     let l = s.more.fullLen
-    ensureUniqueLong(s, l, l)  # COW if shared; length unchanged
+    ensureUniqueLong(s, l, l) # COW if shared; length unchanged
     s.more.data[i] = c
     if i < AlwaysAvail:
       inlinePtr(s)[i] = c
 
-proc cmpInlineBytes(a, b: ptr UncheckedArray[char]; n: int): int {.inline.} =
-  for i in 0..<n:
+proc cmpInlineBytes(a, b: ptr UncheckedArray[char], n: int): int {.inline.} =
+  for i in 0 ..< n:
     let ac = a[i]
     let bc = b[i]
-    if ac < bc: return -1
-    if ac > bc: return 1
+    if ac < bc:
+      return -1
+    if ac > bc:
+      return 1
 
 proc cmpStringPtrs(a, b: ptr SmallString): int {.inline.} =
   # Compare two SmallStrings by pointer to avoid struct copies in the hot path.
@@ -216,23 +239,28 @@ proc cmpStringPtrs(a, b: ptr SmallString): int {.inline.} =
     # swarKey puts char[0] in the MSB → integer comparison is lexicographic.
     let aw = swarKey(abytes)
     let bw = swarKey(bbytes)
-    if aw < bw: return -1
-    if aw > bw: return 1
+    if aw < bw:
+      return -1
+    if aw > bw:
+      return 1
     return aslen - bslen
   if aslen <= PayloadSize and bslen <= PayloadSize:
     # Both inline/medium: all data lives in the flat struct, no heap access needed.
     let minLen = min(aslen, bslen)
     let pfxLen = min(minLen, AlwaysAvail)
     result = cmpInlineBytes(inlinePtrOf(a), inlinePtrOf(b), pfxLen)
-    if result != 0: return
+    if result != 0:
+      return
     if minLen > AlwaysAvail:
       let aInl = inlinePtrOf(a)
       let bInl = inlinePtrOf(b)
       result = cmpInlineBytes(
         cast[ptr UncheckedArray[char]](addr aInl[AlwaysAvail]),
         cast[ptr UncheckedArray[char]](addr bInl[AlwaysAvail]),
-        minLen - AlwaysAvail)
-    if result == 0: result = aslen - bslen
+        minLen - AlwaysAvail,
+      )
+    if result == 0:
+      result = aslen - bslen
     return
   # At least one is long. Hot prefix mirrors heap data, but only up to fullLen:
   # shrinking can leave stale bytes in the inline cache past the logical length.
@@ -241,16 +269,24 @@ proc cmpStringPtrs(a, b: ptr SmallString): int {.inline.} =
   let minLen = min(la, lb)
   let pfxLen = min(minLen, AlwaysAvail)
   result = cmpInlineBytes(inlinePtrOf(a), inlinePtrOf(b), pfxLen)
-  if result != 0: return
+  if result != 0:
+    return
   if minLen <= AlwaysAvail:
     result = la - lb
     return
-  let ap = if aslen > PayloadSize: cast[ptr UncheckedArray[char]](addr a.more.data[0]) else:
-    inlinePtrOf(a)
-  let bp = if bslen > PayloadSize: cast[ptr UncheckedArray[char]](addr b.more.data[0]) else:
-    inlinePtrOf(b)
+  let ap =
+    if aslen > PayloadSize:
+      cast[ptr UncheckedArray[char]](addr a.more.data[0])
+    else:
+      inlinePtrOf(a)
+  let bp =
+    if bslen > PayloadSize:
+      cast[ptr UncheckedArray[char]](addr b.more.data[0])
+    else:
+      inlinePtrOf(b)
   result = cmpMem(addr ap[AlwaysAvail], addr bp[AlwaysAvail], minLen - AlwaysAvail)
-  if result == 0: result = la - lb
+  if result == 0:
+    result = la - lb
 
 proc cmp(a, b: SmallString): int {.inline.} =
   # Load bytes once per string — used for both slen check and SWAR key.
@@ -268,46 +304,58 @@ proc `==`(a, b: SmallString): bool {.inline.} =
   let aslen = ssLenOf(abytes)
   let bslen = ssLenOf(bbytes)
   if aslen <= AlwaysAvail and bslen <= AlwaysAvail:
-    return abytes == bbytes  # SWAR: slen equal, data in bytes word
+    return abytes == bbytes # SWAR: slen equal, data in bytes word
   # Compute actual lengths (sentinels 254/255 → more.fullLen)
   let la = if aslen > PayloadSize: a.more.fullLen else: aslen
   let lb = if bslen > PayloadSize: b.more.fullLen else: bslen
-  if la != lb: return false
-  if la == 0: return true
+  if la != lb:
+    return false
+  if la == 0:
+    return true
   if aslen <= PayloadSize and bslen <= PayloadSize:
     # Both medium (slen == la == lb, so byte0 equal): compare prefix word + tail
-    if abytes != bbytes: return false
+    if abytes != bbytes:
+      return false
     let (_, pa) = a.guts
     let (_, pb) = b.guts
     return cmpMem(addr pa[AlwaysAvail], addr pb[AlwaysAvail], la - AlwaysAvail) == 0
   # At least one long (heap or static): delegate to cmpStringPtrs
   cmpStringPtrs(unsafeAddr a, unsafeAddr b) == 0
 
-proc continuesWith*(s, sub: SmallString; start: int): bool =
-  if start < 0: return false
+proc continuesWith*(s, sub: SmallString, start: int): bool =
+  if start < 0:
+    return false
   let subslen = ssLen(sub)
-  if subslen == 0: return true
+  if subslen == 0:
+    return true
   let sslen = ssLen(s)
   # Compare via hot prefix first where possible (no heap dereference).
   let pfxLen = min(subslen, max(0, AlwaysAvail - start))
   if pfxLen > 0:
-    if cmpMem(cast[pointer](cast[uint](unsafeAddr s.bytes) + 1'u + uint(start)),
-              cast[pointer](cast[uint](unsafeAddr sub.bytes) + 1'u), pfxLen) != 0:
+    if cmpMem(
+      cast[pointer](cast[uint](unsafeAddr s.bytes) + 1'u + uint(start)),
+      cast[pointer](cast[uint](unsafeAddr sub.bytes) + 1'u),
+      pfxLen,
+    ) != 0:
       return false
   # Fetch actual lengths and compare the remaining tail via heap/guts.
   let subLen = if subslen > PayloadSize: sub.more.fullLen else: subslen
   let sLen = if sslen > PayloadSize: s.more.fullLen else: sslen
-  if start + subLen > sLen: return false
-  if pfxLen == subLen: return true
+  if start + subLen > sLen:
+    return false
+  if pfxLen == subLen:
+    return true
   let (_, sp) = s.guts
   let (_, subp) = sub.guts
   cmpMem(addr sp[start + pfxLen], addr subp[pfxLen], subLen - pfxLen) == 0
 
-proc startsWith*(s, sub: SmallString): bool {.inline.} = continuesWith(s, sub, 0)
-proc endsWith*(s, sub: SmallString): bool {.inline.} = continuesWith(s, sub, s.len - sub.len)
+proc startsWith*(s, sub: SmallString): bool {.inline.} =
+  continuesWith(s, sub, 0)
 
+proc endsWith*(s, sub: SmallString): bool {.inline.} =
+  continuesWith(s, sub, s.len - sub.len)
 
-proc add(s: var SmallString; c: char) =
+proc add(s: var SmallString, c: char) =
   let slen = ssLen(s)
   if slen <= PayloadSize:
     let newLen = slen + 1
@@ -329,19 +377,20 @@ proc add(s: var SmallString; c: char) =
       s.more = p
       setSSLen(s, HeapSlen)
   else:
-    let l = s.more.fullLen  # fetch fullLen only in the long path
+    let l = s.more.fullLen # fetch fullLen only in the long path
     ensureUniqueLong(s, l, l + 1)
     s.more.data[l] = c
     s.more.data[l + 1] = '\0'
     if l < AlwaysAvail:
       inlinePtr(s)[l] = c
 
-proc add(s: var SmallString; t: SmallString) =
+proc add(s: var SmallString, t: SmallString) =
   let slen = ssLen(s)
-  let (tl, tp) = t.guts  # fetch t's guts before any mutation (aliasing safety)
-  if tl == 0: return
+  let (tl, tp) = t.guts # fetch t's guts before any mutation (aliasing safety)
+  if tl == 0:
+    return
   if slen <= PayloadSize:
-    let sl = slen  # for short/medium, slen IS the actual length
+    let sl = slen # for short/medium, slen IS the actual length
     let newLen = sl + tl
     if newLen <= PayloadSize:
       let inl = inlinePtr(s)
@@ -363,7 +412,7 @@ proc add(s: var SmallString; t: SmallString) =
       s.more = p
       setSSLen(s, HeapSlen)
   else:
-    let sl = s.more.fullLen  # fetch fullLen only in the long path
+    let sl = s.more.fullLen # fetch fullLen only in the long path
     let newLen = sl + tl
     # tp was read before ensureUniqueLong: if t.more == s.more, rc decrements but won't hit 0
     ensureUniqueLong(s, sl, newLen)
@@ -374,18 +423,18 @@ proc add(s: var SmallString; t: SmallString) =
 
 {.push overflowChecks: off, rangeChecks: off.}
 
-proc prepareAddLong(s: var SmallString; newLen: int) =
+proc prepareAddLong(s: var SmallString, newLen: int) =
   # Reserve capacity for newLen in the long-string block without changing logical length.
   let isHeap = ssLen(s) == HeapSlen
   let cap = if isHeap: s.more.capImpl else: 0
   if isHeap and s.more.rc == 1 and newLen <= cap:
-    discard  # already unique with sufficient capacity
+    discard # already unique with sufficient capacity
   else:
     let oldLen = s.more.fullLen
     let newCap = max(newLen, resize(cap))
     let p = cast[ptr LongString](alloc(longSize(newCap)))
     p.rc = 1
-    p.fullLen = oldLen  # logical length unchanged — caller sets it after writing data
+    p.fullLen = oldLen # logical length unchanged — caller sets it after writing data
     p.capImpl = newCap
     let old = s.more
     copyMem(addr p.data[0], addr old.data[0], oldLen + 1)
@@ -394,12 +443,13 @@ proc prepareAddLong(s: var SmallString; newLen: int) =
     s.more = p
     setSSLen(s, HeapSlen)
 
-proc prepareAdd(s: var SmallString; addLen: int) {.compilerRtl.} =
+proc prepareAdd(s: var SmallString, addLen: int) {.compilerRtl.} =
   ## Ensure s has room for addLen more characters without changing its length.
   let slen = ssLen(s)
   let curLen = if slen > PayloadSize: s.more.fullLen else: slen
   var newLen: int
-  if nimAddInt(curLen, addLen, addr newLen): nimSizeOverflow()
+  if nimAddInt(curLen, addLen, addr newLen):
+    nimSizeOverflow()
   if slen <= PayloadSize:
     if newLen > PayloadSize:
       # transition to long: allocate, copy existing data
@@ -415,7 +465,7 @@ proc prepareAdd(s: var SmallString; addLen: int) {.compilerRtl.} =
   else:
     prepareAddLong(s, newLen)
 
-proc nimAddCharV1(s: var SmallString; c: char) {.compilerRtl, inline.} =
+proc nimAddCharV1(s: var SmallString, c: char) {.compilerRtl, inline.} =
   let slen = ssLen(s)
   if slen < PayloadSize:
     # Hot path: inline/medium with room (slen+1 <= PayloadSize, no heap needed)
@@ -440,8 +490,9 @@ proc nimAddCharV1(s: var SmallString; c: char) {.compilerRtl, inline.} =
     prepareAdd(s, 1)
     s.add(c)
 
-proc toNimStr(str: cstring; len: int): SmallString {.compilerproc.} =
-  if len <= 0: return
+proc toNimStr(str: cstring, len: int): SmallString {.compilerproc.} =
+  if len <= 0:
+    return
   if len <= PayloadSize:
     setSSLen(result, len)
     let inl = inlinePtr(result)
@@ -461,10 +512,13 @@ proc toNimStr(str: cstring; len: int): SmallString {.compilerproc.} =
     result.more = p
 
 proc cstrToNimstr(str: cstring): SmallString {.compilerRtl.} =
-  if str == nil: return
+  if str == nil:
+    return
   toNimStr(str, str.len)
 
-proc nimToCStringConv(s: var SmallString): cstring {.compilerproc, nonReloadable, inline.} =
+proc nimToCStringConv(
+    s: var SmallString
+): cstring {.compilerproc, nonReloadable, inline.} =
   ## Returns a null-terminated C string pointer into s's data.
   ## Takes by var (pointer) so the inline chars ptr is always valid.
   if ssLen(s) > PayloadSize:
@@ -472,17 +526,18 @@ proc nimToCStringConv(s: var SmallString): cstring {.compilerproc, nonReloadable
   else:
     cast[cstring](inlinePtr(s))
 
-proc appendString(dest: var SmallString; src: SmallString) {.compilerproc, inline.} =
+proc appendString(dest: var SmallString, src: SmallString) {.compilerproc, inline.} =
   dest.add(src)
 
-proc appendChar(dest: var SmallString; c: char) {.compilerproc, inline.} =
+proc appendChar(dest: var SmallString, c: char) {.compilerproc, inline.} =
   dest.add(c)
 
 proc rawNewString(space: int): SmallString {.compilerproc.} =
   ## Returns an empty SmallString with capacity reserved for `space` chars (newStringOfCap).
-  if space <= 0: return
+  if space <= 0:
+    return
   if space <= PayloadSize:
-    discard  # inline capacity is always available; nothing to pre-allocate
+    discard # inline capacity is always available; nothing to pre-allocate
   else:
     let p = cast[ptr LongString](alloc(longSize(space)))
     p.rc = 1
@@ -494,7 +549,8 @@ proc rawNewString(space: int): SmallString {.compilerproc.} =
 
 proc mnewString(len: int): SmallString {.compilerproc.} =
   ## Returns a SmallString of `len` zero characters (newString).
-  if len <= 0: return
+  if len <= 0:
+    return
   if len <= PayloadSize:
     setSSLen(result, len)
     # bytes field is zero-initialized (result starts at 0); inline chars are already 0.
@@ -508,14 +564,15 @@ proc mnewString(len: int): SmallString {.compilerproc.} =
     result.more = p
     setSSLen(result, HeapSlen)
 
-proc setLengthStr(s: var SmallString; newLen: int; zeroing: bool) =
+proc setLengthStr(s: var SmallString, newLen: int, zeroing: bool) =
   # Shared implementation for setLengthStrV2 (zeroing) and setLengthStrV3Uninit
   # Difference between the two modes:
   #   - inline/medium -> long growth: alloc0 (zeroing) vs alloc (uninit)
   #   - long -> long growth: zeroMem the new tail (zeroing) or skip it (uninit)
   let slen = ssLen(s)
   let curLen = if slen > PayloadSize: s.more.fullLen else: slen
-  if newLen == curLen: return
+  if newLen == curLen:
+    return
   if newLen < curLen:
     # Shrinking:
     if slen > PayloadSize:
@@ -543,7 +600,7 @@ proc setLengthStr(s: var SmallString; newLen: int; zeroing: bool) =
             dealloc(old)
           s.more = p
           setSSLen(s, HeapSlen)
-          copyMem(inlinePtr(s), addr p.data[0], AlwaysAvail)  # sync hot prefix
+          copyMem(inlinePtr(s), addr p.data[0], AlwaysAvail) # sync hot prefix
         else:
           let old = s.more
           let inl = inlinePtr(s)
@@ -559,7 +616,8 @@ proc setLengthStr(s: var SmallString; newLen: int; zeroing: bool) =
             else:
               let discardBits = (AlwaysAvail - newLen) * 8
               let slenBit = 8 * (sizeof(uint) - 1)
-              let charMask = not ((uint(1) shl discardBits) - 1'u) and not (0xFF'u shl slenBit)
+              let charMask =
+                not ((uint(1) shl discardBits) - 1'u) and not (0xFF'u shl slenBit)
               s.bytes = (s.bytes and charMask) or (uint(newLen) shl slenBit)
           else:
             setSSLen(s, newLen)
@@ -578,7 +636,8 @@ proc setLengthStr(s: var SmallString; newLen: int; zeroing: bool) =
           else:
             let discardBits = (AlwaysAvail - newLen) * 8
             let slenBit = 8 * (sizeof(uint) - 1)
-            let charMask = not ((uint(1) shl discardBits) - 1'u) and not (0xFF'u shl slenBit)
+            let charMask =
+              not ((uint(1) shl discardBits) - 1'u) and not (0xFF'u shl slenBit)
             s.bytes = (s.bytes and charMask) or (uint(newLen) shl slenBit)
         else:
           setSSLen(s, newLen)
@@ -609,14 +668,16 @@ proc setLengthStr(s: var SmallString; newLen: int; zeroing: bool) =
             # BE: slen in the top byte; keep top (newLen+1) bytes, zero the rest below.
             let discardBits = (AlwaysAvail - newLen) * 8
             let slenBit = 8 * (sizeof(uint) - 1)
-            let charMask = not ((uint(1) shl discardBits) - 1'u) and not (0xFF'u shl slenBit)
+            let charMask =
+              not ((uint(1) shl discardBits) - 1'u) and not (0xFF'u shl slenBit)
             s.bytes = (s.bytes and charMask) or (uint(newLen) shl slenBit)
         else:
           setSSLen(s, newLen)
     else:
       # grow into long
       let newCap = resize(newLen)
-      let p = if zeroing:
+      let p =
+        if zeroing:
           # bytes [curLen..newLen] and p.data[newLen] zeroed by alloc0
           cast[ptr LongString](alloc0(longSize(newCap)))
         else:
@@ -636,20 +697,21 @@ proc setLengthStr(s: var SmallString; newLen: int; zeroing: bool) =
       zeroMem(addr s.more.data[curLen], newLen - curLen)
     s.more.data[newLen] = '\0'
 
-proc setLengthStrV2(s: var SmallString; newLen: int) {.compilerRtl.} =
+proc setLengthStrV2(s: var SmallString, newLen: int) {.compilerRtl.} =
   ## Sets the length of `s` to `newLen`, zeroing new bytes on growth.
   setLengthStr(s, newLen, zeroing = true)
 
-proc setLengthStrV3Uninit(s: var SmallString; newLen: int) {.compilerRtl.} =
+proc setLengthStrV3Uninit(s: var SmallString, newLen: int) {.compilerRtl.} =
   ## Sets the length of `s` to `newLen`, NOT zeroing new bytes on growth.
   setLengthStr(s, newLen, zeroing = false)
 
-proc nimAsgnStrV2(a: var SmallString; b: SmallString) {.compilerRtl, inline.} =
+proc nimAsgnStrV2(a: var SmallString, b: SmallString) {.compilerRtl, inline.} =
   if ssLen(b) <= PayloadSize:
-    nimDestroyStrV1(a)  # free any existing heap block before overwriting
+    nimDestroyStrV1(a) # free any existing heap block before overwriting
     copyMem(addr a, unsafeAddr b, sizeof(SmallString))
   else:
-    if addr(a) == unsafeAddr(b): return
+    if addr(a) == unsafeAddr(b):
+      return
     nimDestroyStrV1(a)
     # COW: share the block, bump refcount — no allocation needed (static literals: no bump)
     if ssLenOf(b.bytes) == HeapSlen:
@@ -666,7 +728,7 @@ proc nimPrepareStrMutationImpl(s: var SmallString) =
   p.capImpl = oldLen
   copyMem(addr p.data[0], addr old.data[0], oldLen + 1)
   s.more = p
-  setSSLen(s, HeapSlen)  # promote from static to heap-owned
+  setSSLen(s, HeapSlen) # promote from static to heap-owned
 
 proc nimPrepareStrMutationV2(s: var SmallString) {.compilerRtl, inline.} =
   if ssLen(s) == StaticSlen:
@@ -676,16 +738,16 @@ proc prepareMutation*(s: var string) {.inline.} =
   {.cast(noSideEffect).}:
     nimPrepareStrMutationV2(cast[ptr SmallString](addr s)[])
 
-proc nimStrAtMutV3*(s: var SmallString; i: int): var char {.compilerproc, inline.} =
+proc nimStrAtMutV3*(s: var SmallString, i: int): var char {.compilerproc, inline.} =
   ## Returns a mutable reference to the i-th char. Handles COW for long strings.
   ## Used by the codegen when s[i] is passed as a `var char` argument.
   if ssLen(s) > PayloadSize:
-    nimPrepareStrMutationV2(s)  # COW: ensure unique heap block before exposing ref
+    nimPrepareStrMutationV2(s) # COW: ensure unique heap block before exposing ref
     result = s.more.data[i]
   else:
     result = inlinePtr(s)[i]
 
-proc nimAddStrV1(s: var SmallString; src: SmallString) {.compilerRtl, inline.} =
+proc nimAddStrV1(s: var SmallString, src: SmallString) {.compilerRtl, inline.} =
   s.add(src)
 
 func capacity*(self: SmallString): int {.inline.} =
@@ -694,7 +756,7 @@ func capacity*(self: SmallString): int {.inline.} =
   if slen == HeapSlen:
     self.more.capImpl
   elif slen == StaticSlen:
-    self.more.fullLen  # static: report fullLen as capacity (read-only, no extra room)
+    self.more.fullLen # static: report fullLen as capacity (read-only, no extra room)
   else:
     PayloadSize
 
@@ -704,11 +766,12 @@ proc nimStrLen(s: SmallString): int {.compilerproc, inline.} =
 
 proc nimStrData(s: var SmallString): ptr UncheckedArray[char] {.compilerproc, inline.} =
   ## Returns a pointer to the char data of s. Called by codegen for subscript and slice with -d:nimsso.
-  if ssLen(s) > PayloadSize: cast[ptr UncheckedArray[char]](addr s.more.data[0])
-  else: inlinePtr(s)
+  if ssLen(s) > PayloadSize:
+    cast[ptr UncheckedArray[char]](addr s.more.data[0])
+  else:
+    inlinePtr(s)
 
-const
-  newStringUninitWasDeclared = true
+const newStringUninitWasDeclared = true
 
 proc newStringUninitImpl(len: Natural): string {.noSideEffect, inline.} =
   ## Returns a new string of length `len` but with uninitialized content.
@@ -720,7 +783,7 @@ proc newStringUninitImpl(len: Natural): string {.noSideEffect, inline.} =
   when nimvm:
     result = newString(len)
   else:
-    result = newStringOfCap(len)  # rawNewString: alloc (not alloc0) for long strings
+    result = newStringOfCap(len) # rawNewString: alloc (not alloc0) for long strings
     {.cast(noSideEffect).}:
       if len > 0:
         let s = cast[ptr SmallString](addr result)
@@ -748,7 +811,9 @@ proc completeStore(s: var SmallString) {.compilerproc, inline.} =
 proc completeStore*(s: var string) {.inline.} =
   completeStore(cast[ptr SmallString](addr s)[])
 
-proc beginStore*(s: var string; newLen: int; start = 0): ptr UncheckedArray[char] {.inline, noSideEffect, raises: [], tags: [].} =
+proc beginStore*(
+    s: var string, newLen: int, start = 0
+): ptr UncheckedArray[char] {.inline, noSideEffect, raises: [], tags: [].} =
   ## Sets s.len to `newLen` (new bytes are uninitialized), ensures unique
   ## ownership, and returns a pointer to s[start] for bulk writing.
   ## Call `endStore(s)` afterwards to sync the inline cache.
@@ -785,21 +850,27 @@ proc endStore*(s: var string) {.inline, noSideEffect, raises: [], tags: [].} =
   when nimvm:
     discard "VM strings have no inline cache"
   else:
-    {.cast(noSideEffect).}: completeStore(cast[ptr SmallString](addr s)[])
+    {.cast(noSideEffect).}:
+      completeStore(cast[ptr SmallString](addr s)[])
 
-proc rawDataImpl(ss: ptr SmallString; start: int): ptr UncheckedArray[char] {.inline, noSideEffect, raises: [].} =
+proc rawDataImpl(
+    ss: ptr SmallString, start: int
+): ptr UncheckedArray[char] {.inline, noSideEffect, raises: [].} =
   let slen = ssLen(ss[])
   let actualLen = if slen > PayloadSize: ss[].more.fullLen else: slen
-  if actualLen == 0: nil
-  elif slen > PayloadSize: cast[ptr UncheckedArray[char]](addr ss[].more.data[start])
-  else: cast[ptr UncheckedArray[char]](cast[uint](inlinePtr(ss[])) + uint(start))
+  if actualLen == 0:
+    nil
+  elif slen > PayloadSize:
+    cast[ptr UncheckedArray[char]](addr ss[].more.data[start])
+  else:
+    cast[ptr UncheckedArray[char]](cast[uint](inlinePtr(ss[])) + uint(start))
 
-template readRawData*(s: string; start = 0): ptr UncheckedArray[char] =
+template readRawData*(s: string, start = 0): ptr UncheckedArray[char] =
   ## Returns a pointer to `s[start]` for read-only raw access.
   ## Template ensures no copy of `s` is made; ptr is valid while `s` is alive.
   rawDataImpl(cast[ptr SmallString](unsafeAddr s), start)
 
-proc readRawDataStable*(s: var string; start = 0): ptr UncheckedArray[char] {.inline.} =
+proc readRawDataStable*(s: var string, start = 0): ptr UncheckedArray[char] {.inline.} =
   ## Like `readRawData`, but the returned pointer stays valid across moves and
   ## copies of `s` (as long as `s` stays alive and is not reassigned). A
   ## short/medium string keeps its chars *inline* in the string object, so a
@@ -829,7 +900,9 @@ proc readRawDataStable*(s: var string; start = 0): ptr UncheckedArray[char] {.in
 # These take `string` (tyString) so the codegen uses them directly, bypassing
 # strmantle.nim's versions which go through nimStrLen/nimStrAtMutV3 compilerproc calls.
 proc cmpStrings(a, b: string): int {.compilerproc, inline.} =
-  cmpStringPtrs(cast[ptr SmallString](unsafeAddr a), cast[ptr SmallString](unsafeAddr b))
+  cmpStringPtrs(
+    cast[ptr SmallString](unsafeAddr a), cast[ptr SmallString](unsafeAddr b)
+  )
 
 proc eqStrings(a, b: string): bool {.compilerproc, inline.} =
   cast[ptr SmallString](unsafeAddr a)[] == cast[ptr SmallString](unsafeAddr b)[]
@@ -844,7 +917,7 @@ proc hashString(s: string): int {.compilerproc.} =
   let ss = cast[ptr SmallString](unsafeAddr s)[]
   let (L, data) = ss.guts
   var h = 0'u
-  for i in 0..<L:
+  for i in 0 ..< L:
     h = h + uint(data[i])
     h = h + h shl 10
     h = h xor (h shr 6)

@@ -21,23 +21,23 @@ when not defined(nimEmulateOverflowChecks):
   proc nimSubInt(a, b: int, res: ptr int): bool {.nimbaseH.}
   proc nimMulInt(a, b: int, res: ptr int): bool {.nimbaseH.}
 
-  proc nimAddInt64(a, b: int64; res: ptr int64): bool {.nimbaseH.}
-  proc nimSubInt64(a, b: int64; res: ptr int64): bool {.nimbaseH.}
-  proc nimMulInt64(a, b: int64; res: ptr int64): bool {.nimbaseH.}
+  proc nimAddInt64(a, b: int64, res: ptr int64): bool {.nimbaseH.}
+  proc nimSubInt64(a, b: int64, res: ptr int64): bool {.nimbaseH.}
+  proc nimMulInt64(a, b: int64, res: ptr int64): bool {.nimbaseH.}
 
 # unary minus and 'abs' not required here anymore and are directly handled
 # in the code generator.
 # 'nimModInt' does exist in nimbase.h without check as we moved the
 # check for 0 to the codgen.
-proc nimModInt(a, b: int; res: ptr int): bool {.nimbaseH.}
+proc nimModInt(a, b: int, res: ptr int): bool {.nimbaseH.}
 
-proc nimModInt64(a, b: int64; res: ptr int64): bool {.nimbaseH.}
+proc nimModInt64(a, b: int64, res: ptr int64): bool {.nimbaseH.}
 
 # Platform independent versions.
 
 template addImplFallback(name, T, U) {.dirty.} =
   when not declared(name):
-    proc name(a, b: T; res: ptr T): bool {.compilerproc, inline.} =
+    proc name(a, b: T, res: ptr T): bool {.compilerproc, inline.} =
       let r = cast[T](cast[U](a) + cast[U](b))
       if (r xor a) >= T(0) or (r xor b) >= T(0):
         res[] = r
@@ -49,7 +49,7 @@ addImplFallback(nimAddInt64, int64, uint64)
 
 template subImplFallback(name, T, U) {.dirty.} =
   when not declared(name):
-    proc name(a, b: T; res: ptr T): bool {.compilerproc, inline.} =
+    proc name(a, b: T, res: ptr T): bool {.compilerproc, inline.} =
       let r = cast[T](cast[U](a) - cast[U](b))
       if (r xor a) >= 0 or (r xor not b) >= 0:
         res[] = r
@@ -81,7 +81,7 @@ template mulImplFallback(name, T, U, conv) {.dirty.} =
   # native int product that must have overflowed.
   #
   when not declared(name):
-    proc name(a, b: T; res: ptr T): bool {.compilerproc, inline.} =
+    proc name(a, b: T, res: ptr T): bool {.compilerproc, inline.} =
       let r = cast[T](cast[U](a) * cast[U](b))
       let floatProd = conv(a) * conv(b)
       let resAsFloat = conv(r)
@@ -105,9 +105,8 @@ template mulImplFallback(name, T, U, conv) {.dirty.} =
 mulImplFallback(nimMulInt, int, uint, toFloat)
 mulImplFallback(nimMulInt64, int64, uint64, toBiggestFloat)
 
-
 template divImplFallback(name, T) {.dirty.} =
-  proc name(a, b: T; res: ptr T): bool {.compilerproc, inline.} =
+  proc name(a, b: T, res: ptr T): bool {.compilerproc, inline.} =
     # we moved the b == 0 case out into the codegen.
     if a == low(T) and b == T(-1):
       result = true
